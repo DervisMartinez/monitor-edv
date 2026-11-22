@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { 
   View, 
   Text, 
@@ -43,6 +43,11 @@ export const ServicesTab: React.FC<ServicesTabProps> = ({ initialComponent }) =>
   const { colors, isDark } = useTheme();
 
   const [selectedComp, setSelectedComp] = useState<GeneratorComponentType>(initialComponent || 'oil');
+
+  const plantServices = useMemo(() => {
+    if (!activeGenerator) return [];
+    return services.filter(s => s.generatorId === activeGenerator.id);
+  }, [services, activeGenerator]);
   const [horometerInput, setHorometerInput] = useState(activeGenerator?.currentHours.toString() || '0');
   const [performedBy, setPerformedBy] = useState('');
   const [notes, setNotes] = useState('');
@@ -202,10 +207,10 @@ export const ServicesTab: React.FC<ServicesTabProps> = ({ initialComponent }) =>
 
         {/* List of Previous Services */}
         <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 16, marginTop: 22, marginBottom: 12 }}>
-          Historial de Mantenimientos Realizados ({services.length})
+          Historial de Mantenimientos Realizados ({plantServices.length})
         </Text>
 
-        {services.length === 0 ? (
+        {plantServices.length === 0 ? (
           <View style={[styles.emptyCard, { backgroundColor: cardBg }]}>
             <MaterialIcons name="build" size={36} color={textSecondary} />
             <Text style={{ fontFamily: F.medium, color: textSecondary, fontSize: 13, marginTop: 8 }}>
@@ -214,7 +219,7 @@ export const ServicesTab: React.FC<ServicesTabProps> = ({ initialComponent }) =>
           </View>
         ) : (
           <View style={{ gap: 10 }}>
-            {services.map((item) => (
+            {plantServices.map((item) => (
               <View key={item.id} style={[styles.serviceCard, { backgroundColor: cardBg }]}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>

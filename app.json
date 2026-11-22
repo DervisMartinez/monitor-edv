@@ -2,20 +2,15 @@
   "expo": {
     "name": "EDV Monitor",
     "slug": "edv-monitor",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
-    "icon": "./assets/icon-app/edv blanco.png",
+    "icon": "./assets/icon-app/edv-icon.png",
     "scheme": "edvmonitor",
     "userInterfaceStyle": "automatic",
-    "splash": {
-      "image": "./assets/icon-app/edv blanco.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#070E1A"
-    },
     "ios": {
-      "icon": "./assets/icon-app/edv blanco.png",
+      "icon": "./assets/icon-app/edv-icon.png",
       "bundleIdentifier": "com.empresasdelvalle.edvmonitor",
-      "buildNumber": "1",
+      "buildNumber": "2",
       "supportsTablet": true,
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "EDV Monitor requiere acceso a tus fotos para guardar comprobantes o fotografías técnicas de la planta.",
@@ -25,10 +20,10 @@
     },
     "android": {
       "package": "com.empresasdelvalle.edvmonitor",
-      "versionCode": 1,
+      "versionCode": 2,
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon-app/edv blanco.png",
-        "backgroundColor": "#070E1A"
+        "foregroundImage": "./assets/icon-app/edv-adaptive.png",
+        "backgroundColor": "#FFFFFF"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
@@ -42,11 +37,19 @@
     },
     "web": {
       "output": "single",
-      "favicon": "./assets/icon-app/edv blanco.png"
+      "favicon": "./assets/icon-app/edv-icon.png"
     },
     "plugins": [
       "expo-router",
-      "expo-splash-screen",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/icon-app/edv-adaptive.png",
+          "imageWidth": 220,
+          "resizeMode": "contain",
+          "backgroundColor": "#FFFFFF"
+        }
+      ],
       [
         "expo-location",
         {

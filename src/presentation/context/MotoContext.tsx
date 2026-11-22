@@ -1,5 +1,5 @@
 import React, { createContext, useState, useContext, ReactNode, useEffect, useMemo, useRef } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { 
   Generator, 
   GeneratorService, 
@@ -747,6 +747,18 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [userVehicles, activeVehicleId]);
 
+  const isSyncingRef = useRef(false);
+  const pendingSyncRef = useRef(false);
+  const syncDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSyncHashesRef = useRef<Record<string, string>>({});
+
+  const scheduleSync = (delayMs = 250) => {
+    if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
+    syncDebounceRef.current = setTimeout(() => {
+      syncFromSupabase();
+    }, delayMs);
+  };
+
   // Sincronizar automáticamente la planta activa con alguna de las asignadas al operador/técnico
   useEffect(() => {
     if (isSuperUser) return;
@@ -757,15 +769,17 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
 
   // Persistence Load on Mount
   useEffect(() => {
+    let isMounted = true;
     const initializeData = async () => {
       try {
         // 1. Check Supabase auth session or offline fallback session
         const { data: { session } } = await supabase.auth.getSession();
+        if (!isMounted) return;
         if (session?.user) {
           setSessionUser(session.user);
         } else {
           const savedLocalSession = await AsyncStorage.getItem('@edv_auth_session');
-          if (savedLocalSession) {
+          if (savedLocalSession && isMounted) {
             try {
               setSessionUser(JSON.parse(savedLocalSession));
             } catch {}
@@ -910,93 +924,158 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           setActiveVehicleId(savedActiveVehId);
         }
 
-        // 3. Sincronización en vivo de datos REALES desde Supabase
-        await syncFromSupabase();
+        // Mostrar UI de inmediato con caché local
+        if (isMounted) setIsLoaded(true);
 
       } catch (err) {
         console.warn('Initialization error:', err);
       } finally {
-        setIsLoaded(true);
+        if (isMounted) setIsLoaded(true);
       }
     };
 
     initializeData();
 
-    // Supabase auth subscription
-    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSessionUser(session?.user || null);
+    // Supabase auth subscription (solo limpiar sesión en SIGNED_OUT explícito para respetar @edv_auth_session)
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        setSessionUser(null);
+      } else if (session?.user) {
+        setSessionUser(session.user);
+      }
     });
 
-    // Supabase Realtime Channel para escuchar cambios en vivo (sin datos estáticos)
+    return () => {
+      isMounted = false;
+      authListener?.subscription.unsubscribe();
+    };
+  }, []);
+
+  // Sincronización en vivo con Supabase + Realtime SOLO cuando hay sesión activa (evita peticiones pre-login en AuthScreen)
+  useEffect(() => {
+    if (!sessionUser) return;
+
+    syncFromSupabase();
+
     const channelName = `edv-live-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
     const liveChannel = supabase.channel(channelName)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'generators' }, () => {
-        syncFromSupabase();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'horometer_logs' }, () => {
-        syncFromSupabase();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'power_outages' }, () => {
-        syncFromSupabase();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'generator_services' }, () => {
-        syncFromSupabase();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_users' }, () => {
-        syncFromSupabase();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'companies' }, () => {
-        syncFromSupabase();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'departments' }, () => {
-        syncFromSupabase();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicles' }, () => {
-        syncFromSupabase();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_services' }, () => {
-        syncFromSupabase();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_odometer_logs' }, () => {
-        syncFromSupabase();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_documents' }, () => {
-        syncFromSupabase();
-      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'generators' }, () => scheduleSync(250))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'horometer_logs' }, () => scheduleSync(250))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'power_outages' }, () => scheduleSync(250))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'generator_services' }, () => scheduleSync(250))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_users' }, () => scheduleSync(250))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'companies' }, () => scheduleSync(250))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'departments' }, () => scheduleSync(250))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicles' }, () => scheduleSync(250))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_services' }, () => scheduleSync(250))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_odometer_logs' }, () => scheduleSync(250))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_documents' }, () => scheduleSync(250))
       .subscribe();
 
-    // Polling periódico de respaldo cada 5 segundos para sincronía total instantánea
     const pollInterval = setInterval(() => {
-      syncFromSupabase();
-    }, 5000);
+      scheduleSync(50);
+    }, 15000);
 
     const handleFocus = () => {
-      syncFromSupabase();
+      scheduleSync(150);
     };
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        scheduleSync(100);
+      }
+    });
 
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       window.addEventListener('focus', handleFocus);
     }
 
     return () => {
-      authListener?.subscription.unsubscribe();
+      if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
       supabase.removeChannel(liveChannel);
       clearInterval(pollInterval);
+      appStateSub.remove();
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
         window.removeEventListener('focus', handleFocus);
       }
     };
-  }, []);
+  }, [Boolean(sessionUser)]);
 
-  // Función de sincronización bidireccional de datos reales con Supabase
-  const syncFromSupabase = async () => {
+  const mapDbOutageRow = (co: any): PowerOutage => ({
+  id: co.id,
+  generatorId: co.generator_id,
+  userId: co.user_id,
+  userEmail: co.user_email,
+  startedByName: co.started_by_name || undefined,
+  endedByUserId: co.ended_by_user_id || undefined,
+  endedByName: co.ended_by_name || undefined,
+  endedByEmail: co.ended_by_email || undefined,
+  startTime: co.start_time,
+  endTime: co.end_time,
+  durationMinutes: co.duration_minutes,
+  generatorStarted: co.generator_started,
+  notes: co.notes,
+  createdAt: co.created_at,
+});
+
+// Helper: solo actualiza React state & AsyncStorage si los datos realmente cambiaron
+  const commitIfChanged = <T,>(
+    key: string,
+    storageKey: string,
+    nextData: T,
+    setter: React.Dispatch<React.SetStateAction<T>>
+  ) => {
     try {
-      // A. Plantas Eléctricas reales (100% dinámico)
-      const { data: cloudGens, error: gensErr } = await supabase
-        .from('generators')
-        .select('*')
-        .order('created_at', { ascending: true });
+      const json = JSON.stringify(nextData);
+      if (lastSyncHashesRef.current[key] === json) {
+        return false;
+      }
+      lastSyncHashesRef.current[key] = json;
+      setter(nextData);
+      AsyncStorage.setItem(storageKey, json).catch(() => {});
+      return true;
+    } catch {
+      setter(nextData);
+      return true;
+    }
+  };
 
+  // Función de sincronización bidireccional en PARALELO con Supabase
+  const syncFromSupabase = async () => {
+    if (isSyncingRef.current) {
+      pendingSyncRef.current = true;
+      return;
+    }
+    isSyncingRef.current = true;
+
+    try {
+      const [
+        gensRes,
+        logsRes,
+        outRes,
+        servRes,
+        usersRes,
+        compRes,
+        deptsRes,
+        vehsRes,
+        vServsRes,
+        vOdosRes,
+        vDocsRes,
+      ] = await Promise.all([
+        supabase.from('generators').select('*').order('created_at', { ascending: true }),
+        supabase.from('horometer_logs').select('*').order('date', { ascending: false }),
+        supabase.from('power_outages').select('*').order('start_time', { ascending: false }),
+        supabase.from('generator_services').select('*').order('date', { ascending: false }),
+        supabase.from('app_users').select('*').order('created_at', { ascending: false }),
+        supabase.from('companies').select('*').order('created_at', { ascending: true }),
+        supabase.from('departments').select('*').order('created_at', { ascending: true }),
+        supabase.from('vehicles').select('*').order('created_at', { ascending: false }),
+        supabase.from('vehicle_services').select('*').order('date', { ascending: false }),
+        supabase.from('vehicle_odometer_logs').select('*').order('created_at', { ascending: false }),
+        supabase.from('vehicle_documents').select('*').order('created_at', { ascending: false }),
+      ]);
+
+      const { data: cloudGens, error: gensErr } = gensRes;
       if (gensErr) {
         if ((gensErr as any).status === 401 || (gensErr as any).code === 'PGRST301' || (gensErr as any).code === '401' || gensErr.message?.includes('JWT') || gensErr.message?.includes('Unauthorized')) {
           console.warn('[Sync Supabase] 401 Unauthorized detectado. Purgando tokens locales residuales...');
@@ -1021,8 +1100,6 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           );
           const curHours = Number(cg.current_hours) || 0;
           const rawLastService = Number(cg.last_service_hours) || 0;
-          // Si el último servicio supera el horómetro actual (error tipográfico como 17680 h vs 1716 h),
-          // lo normalizamos al horómetro actual para proteger los cálculos de mantenimiento y auto-corregir Supabase
           const safeLastService = (rawLastService >= 0 && rawLastService <= curHours) ? rawLastService : curHours;
           if (rawLastService > curHours && curHours > 0) {
             supabase.from('generators').update({ last_service_hours: curHours }).eq('id', cg.id).then(() => {});
@@ -1050,8 +1127,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           };
         });
 
-        setGenerators(mappedCloud);
-        await AsyncStorage.setItem('@generators_fleet', JSON.stringify(mappedCloud));
+        commitIfChanged('generators', '@generators_fleet', mappedCloud, setGenerators);
 
         if (mappedCloud.length > 0) {
           setActiveGeneratorId(prev => {
@@ -1059,18 +1135,12 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
             return mappedCloud[0].id;
           });
         } else {
-          setActiveGeneratorId('');
+          setActiveGeneratorId(prev => (prev ? '' : prev));
         }
       }
 
-      // B. Lecturas reales de Horómetro
-      const { data: cloudLogs, error: logsErr } = await supabase
-        .from('horometer_logs')
-        .select('*')
-        .order('date', { ascending: false });
-
-      if (!logsErr && Array.isArray(cloudLogs)) {
-        const mappedLogs: HorometerRecord[] = cloudLogs.map(cl => ({
+      if (!logsRes.error && Array.isArray(logsRes.data)) {
+        const mappedLogs: HorometerRecord[] = logsRes.data.map(cl => ({
           id: cl.id,
           generatorId: cl.generator_id,
           userId: cl.user_id,
@@ -1081,41 +1151,16 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           notes: cl.notes,
           createdAt: cl.created_at,
         }));
-        setHorometerLogs(mappedLogs);
-        await AsyncStorage.setItem('@horometer_logs', JSON.stringify(mappedLogs));
+        commitIfChanged('horometerLogs', '@horometer_logs', mappedLogs, setHorometerLogs);
       }
 
-      // C. Bitácora real de Cortes Eléctricos
-      const { data: cloudOutages, error: outErr } = await supabase
-        .from('power_outages')
-        .select('*')
-        .order('start_time', { ascending: false });
-
-      if (!outErr && Array.isArray(cloudOutages)) {
-        const mappedOutages: PowerOutage[] = cloudOutages.map(co => ({
-          id: co.id,
-          generatorId: co.generator_id,
-          userId: co.user_id,
-          userEmail: co.user_email,
-          startTime: co.start_time,
-          endTime: co.end_time,
-          durationMinutes: co.duration_minutes,
-          generatorStarted: co.generator_started,
-          notes: co.notes,
-          createdAt: co.created_at,
-        }));
-        setOutages(mappedOutages);
-        await AsyncStorage.setItem('@power_outages', JSON.stringify(mappedOutages));
+      if (!outRes.error && Array.isArray(outRes.data)) {
+        const mappedOutages: PowerOutage[] = outRes.data.map(mapDbOutageRow);
+        commitIfChanged('outages', '@power_outages', mappedOutages, setOutages);
       }
 
-      // D. Servicios técnicos reales
-      const { data: cloudServices, error: servErr } = await supabase
-        .from('generator_services')
-        .select('*')
-        .order('date', { ascending: false });
-
-      if (!servErr && Array.isArray(cloudServices)) {
-        const mappedServices: GeneratorService[] = cloudServices.map(cs => ({
+      if (!servRes.error && Array.isArray(servRes.data)) {
+        const mappedServices: GeneratorService[] = servRes.data.map(cs => ({
           id: cs.id,
           generatorId: cs.generator_id,
           userId: cs.user_id,
@@ -1127,18 +1172,11 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           notes: cs.notes,
           createdAt: cs.created_at,
         }));
-        setServices(mappedServices);
-        await AsyncStorage.setItem('@generator_services', JSON.stringify(mappedServices));
+        commitIfChanged('services', '@generator_services', mappedServices, setServices);
       }
 
-      // E. Usuarios reales de la plataforma
-      const { data: cloudUsers, error: usersErr } = await supabase
-        .from('app_users')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (!usersErr && Array.isArray(cloudUsers)) {
-        const mappedUsers: AppUser[] = cloudUsers.map(cu => {
+      if (!usersRes.error && Array.isArray(usersRes.data)) {
+        const mappedUsers: AppUser[] = usersRes.data.map(cu => {
           let assignedIds: string[] = [];
           if (Array.isArray(cu.assigned_generator_ids)) {
             assignedIds = cu.assigned_generator_ids;
@@ -1179,36 +1217,22 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
             lastActive: 'En línea',
           };
         });
-        setAppUsers(mappedUsers);
-        await AsyncStorage.setItem('@app_users', JSON.stringify(mappedUsers));
+        commitIfChanged('appUsers', '@app_users', mappedUsers, setAppUsers);
       }
 
-      // F. Empresas reales
-      const { data: cloudCompanies, error: compErr } = await supabase
-        .from('companies')
-        .select('*')
-        .order('created_at', { ascending: true });
-
-      if (!compErr && Array.isArray(cloudCompanies)) {
-        const mappedComp: Company[] = cloudCompanies.map(c => ({
+      if (!compRes.error && Array.isArray(compRes.data)) {
+        const mappedComp: Company[] = compRes.data.map(c => ({
           id: c.id,
           name: c.name,
           description: c.description || '',
           imageUrl: c.image_url || '',
           createdAt: c.created_at,
         }));
-        setCompanies(mappedComp);
-        await AsyncStorage.setItem('@edv_companies', JSON.stringify(mappedComp));
+        commitIfChanged('companies', '@edv_companies', mappedComp, setCompanies);
       }
 
-      // G. Departamentos reales
-      const { data: cloudDepts, error: deptsErr } = await supabase
-        .from('departments')
-        .select('*')
-        .order('created_at', { ascending: true });
-
-      if (!deptsErr && Array.isArray(cloudDepts)) {
-        const mappedDepts: Department[] = cloudDepts.map(d => ({
+      if (!deptsRes.error && Array.isArray(deptsRes.data)) {
+        const mappedDepts: Department[] = deptsRes.data.map(d => ({
           id: d.id,
           companyId: d.company_id,
           name: d.name,
@@ -1216,18 +1240,11 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           imageUrl: d.image_url || '',
           createdAt: d.created_at,
         }));
-        setDepartments(mappedDepts);
-        await AsyncStorage.setItem('@edv_departments', JSON.stringify(mappedDepts));
+        commitIfChanged('departments', '@edv_departments', mappedDepts, setDepartments);
       }
 
-      // H. Flota de Vehículos Corporativos reales
-      const { data: cloudVehs, error: vehsErr } = await supabase
-        .from('vehicles')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (!vehsErr && Array.isArray(cloudVehs)) {
-        const mappedVehs: Vehicle[] = cloudVehs.map(cv => {
+      if (!vehsRes.error && Array.isArray(vehsRes.data)) {
+        const mappedVehs: Vehicle[] = vehsRes.data.map(cv => {
           const isCar = isCarVehicle({ brand: cv.brand, model: cv.model, vehicleType: cv.vehicle_type });
           const catMatch = ALL_VEHICLE_CATALOG.find(
             c =>
@@ -1270,18 +1287,11 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
             createdAt: cv.created_at,
           };
         });
-        setVehicles(mappedVehs);
-        await AsyncStorage.setItem('@edv_vehicles', JSON.stringify(mappedVehs));
+        commitIfChanged('vehicles', '@edv_vehicles', mappedVehs, setVehicles);
       }
 
-      // I. Servicios y combustible de vehículos
-      const { data: cloudVehServs, error: vServsErr } = await supabase
-        .from('vehicle_services')
-        .select('*')
-        .order('date', { ascending: false });
-
-      if (!vServsErr && Array.isArray(cloudVehServs)) {
-        const mappedVServs: VehicleServiceRecord[] = cloudVehServs.map(vs => ({
+      if (!vServsRes.error && Array.isArray(vServsRes.data)) {
+        const mappedVServs: VehicleServiceRecord[] = vServsRes.data.map(vs => ({
           id: vs.id,
           vehicleId: vs.vehicle_id,
           userId: vs.user_id || undefined,
@@ -1296,18 +1306,11 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           isAgency: Boolean(vs.is_agency),
           createdAt: vs.created_at,
         }));
-        setVehicleServices(mappedVServs);
-        await AsyncStorage.setItem('@edv_vehicle_services', JSON.stringify(mappedVServs));
+        commitIfChanged('vehicleServices', '@edv_vehicle_services', mappedVServs, setVehicleServices);
       }
 
-      // J. Lecturas de odómetro de vehículos
-      const { data: cloudVehOdos, error: vOdosErr } = await supabase
-        .from('vehicle_odometer_logs')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (!vOdosErr && Array.isArray(cloudVehOdos)) {
-        const mappedVOdos: VehicleOdometerRecord[] = cloudVehOdos.map(vo => ({
+      if (!vOdosRes.error && Array.isArray(vOdosRes.data)) {
+        const mappedVOdos: VehicleOdometerRecord[] = vOdosRes.data.map(vo => ({
           id: vo.id,
           vehicleId: vo.vehicle_id,
           userId: vo.user_id || undefined,
@@ -1318,18 +1321,11 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           notes: vo.notes || undefined,
           createdAt: vo.created_at,
         }));
-        setVehicleOdometerLogs(mappedVOdos);
-        await AsyncStorage.setItem('@edv_vehicle_odometers', JSON.stringify(mappedVOdos));
+        commitIfChanged('vehicleOdometerLogs', '@edv_vehicle_odometers', mappedVOdos, setVehicleOdometerLogs);
       }
 
-      // K. Billetera de documentos legales de vehículos y conductores
-      const { data: cloudVehDocs, error: vDocsErr } = await supabase
-        .from('vehicle_documents')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (!vDocsErr && Array.isArray(cloudVehDocs)) {
-        const mappedVDocs: VehicleDocument[] = cloudVehDocs.map(vd => ({
+      if (!vDocsRes.error && Array.isArray(vDocsRes.data)) {
+        const mappedVDocs: VehicleDocument[] = vDocsRes.data.map(vd => ({
           id: vd.id,
           vehicleId: vd.vehicle_id,
           userId: vd.user_id || undefined,
@@ -1344,12 +1340,16 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           notes: vd.notes || undefined,
           createdAt: vd.created_at,
         }));
-        setVehicleDocuments(mappedVDocs);
-        await AsyncStorage.setItem('@edv_vehicle_documents', JSON.stringify(mappedVDocs));
+        commitIfChanged('vehicleDocuments', '@edv_vehicle_documents', mappedVDocs, setVehicleDocuments);
       }
-
     } catch (err) {
       console.warn('Supabase real-data sync error:', err);
+    } finally {
+      isSyncingRef.current = false;
+      if (pendingSyncRef.current) {
+        pendingSyncRef.current = false;
+        scheduleSync(150);
+      }
     }
   };
 
@@ -1544,12 +1544,38 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
       notes = genIdOrNotes;
     }
 
+    // Evita duplicar si otro operador de la misma oficina acaba de activar el corte segundos antes
+    try {
+      const { data: remoteActive } = await supabase
+        .from('power_outages')
+        .select('*')
+        .eq('generator_id', targetGenId)
+        .is('end_time', null)
+        .order('start_time', { ascending: false })
+        .limit(1);
+
+      if (remoteActive && remoteActive.length > 0) {
+        const existingOutage = mapDbOutageRow(remoteActive[0]);
+        const merged = outages.some(o => o.id === existingOutage.id)
+          ? outages.map(o => (o.id === existingOutage.id ? existingOutage : o))
+          : [existingOutage, ...outages];
+        await persistOutages(merged);
+        await updateGenerator({ status: 'running' }, targetGenId);
+        scheduleSync(150);
+        return existingOutage;
+      }
+    } catch {}
+
     const nowIso = new Date().toISOString();
+    const actorName = (currentUser.fullName || currentUser.email || 'Operador').trim();
+    const actorLabel = currentUser.email ? `${actorName} <${currentUser.email}>` : actorName;
+
     const newOutage: PowerOutage = {
       id: `outage-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
       generatorId: targetGenId,
       userId: currentUser.id,
-      userEmail: `${currentUser.fullName} <${currentUser.email}>`,
+      userEmail: actorLabel,
+      startedByName: actorName,
       startTime: nowIso,
       endTime: null,
       generatorStarted: true,
@@ -1565,15 +1591,21 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     }
 
     try {
-      await supabase.from('power_outages').insert([{
+      const { error } = await supabase.from('power_outages').insert([{
         id: newOutage.id,
         generator_id: newOutage.generatorId,
         user_id: newOutage.userId,
         user_email: newOutage.userEmail,
+        started_by_name: actorName,
         start_time: newOutage.startTime,
         generator_started: true,
         notes: newOutage.notes,
       }]);
+      if (error) {
+        console.warn('Error insertando corte en Supabase:', error.message);
+      } else {
+        scheduleSync(150);
+      }
     } catch {}
 
     return newOutage;
@@ -1581,21 +1613,46 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
 
   // 3. Registrar Regreso de Electricidad
   const endOutage = async (outageId?: string, notes?: string): Promise<PowerOutage | null> => {
-    const targetOutage = outageId 
+    const targetOutage = outageId
       ? outages.find(o => o.id === outageId)
       : activeOutage;
 
     if (!targetOutage) return null;
 
+    // Si otro usuario ya notificó el cierre en la nube antes de nuestra sincronización, respetarlo
+    try {
+      const { data: remoteRow } = await supabase
+        .from('power_outages')
+        .select('*')
+        .eq('id', targetOutage.id)
+        .maybeSingle();
+
+      if (remoteRow && remoteRow.end_time) {
+        const syncedClosed = mapDbOutageRow(remoteRow);
+        const updatedList = outages.map(o => (o.id === syncedClosed.id ? syncedClosed : o));
+        await persistOutages(updatedList);
+        if (syncedClosed.generatorId) {
+          await updateGenerator({ status: 'standby' }, syncedClosed.generatorId);
+        }
+        scheduleSync(150);
+        return syncedClosed;
+      }
+    } catch {}
+
     const endTimeIso = new Date().toISOString();
     const startMs = new Date(targetOutage.startTime).getTime();
     const endMs = new Date(endTimeIso).getTime();
     const durationMinutes = Math.max(1, Math.round((endMs - startMs) / 60000));
+    const actorName = (currentUser.fullName || currentUser.email || 'Operador').trim();
+    const actorLabel = currentUser.email ? `${actorName} <${currentUser.email}>` : actorName;
 
     const updatedOutage: PowerOutage = {
       ...targetOutage,
       endTime: endTimeIso,
       durationMinutes,
+      endedByUserId: currentUser.id,
+      endedByName: actorName,
+      endedByEmail: actorLabel,
       notes: notes ? `${targetOutage.notes || ''} | ${notes}` : targetOutage.notes,
     };
 
@@ -1608,11 +1665,19 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     }
 
     try {
-      await supabase.from('power_outages').update({
+      const { error } = await supabase.from('power_outages').update({
         end_time: endTimeIso,
         duration_minutes: durationMinutes,
+        ended_by_user_id: currentUser.id,
+        ended_by_name: actorName,
+        ended_by_email: actorLabel,
         notes: updatedOutage.notes,
       }).eq('id', targetOutage.id);
+      if (error) {
+        console.warn('Error cerrando corte en Supabase:', error.message);
+      } else {
+        scheduleSync(150);
+      }
     } catch {}
 
     return updatedOutage;
@@ -1628,11 +1693,19 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
       durationMinutes = Math.max(1, Math.round((e - s) / 60000));
     }
 
+    const actorName = (currentUser.fullName || currentUser.email || 'Operador').trim();
+    const actorLabel = currentUser.email ? `${actorName} <${currentUser.email}>` : actorName;
+    const isClosed = Boolean(outageData.endTime);
+
     const newOutage: PowerOutage = {
       ...outageData,
       id: outageData.id || `outage-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
       userId: outageData.userId || currentUser.id,
-      userEmail: outageData.userEmail || `${currentUser.fullName} <${currentUser.email}>`,
+      userEmail: outageData.userEmail || actorLabel,
+      startedByName: outageData.startedByName || actorName,
+      endedByUserId: isClosed ? (outageData.endedByUserId || currentUser.id) : undefined,
+      endedByName: isClosed ? (outageData.endedByName || actorName) : undefined,
+      endedByEmail: isClosed ? (outageData.endedByEmail || actorLabel) : undefined,
       durationMinutes: durationMinutes ?? undefined,
       createdAt: nowIso,
     };
@@ -1651,23 +1724,41 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         generator_id: newOutage.generatorId,
         user_id: newOutage.userId,
         user_email: newOutage.userEmail,
+        started_by_name: newOutage.startedByName,
+        ended_by_user_id: newOutage.endedByUserId || null,
+        ended_by_name: newOutage.endedByName || null,
+        ended_by_email: newOutage.endedByEmail || null,
         start_time: newOutage.startTime,
         end_time: newOutage.endTime || null,
         duration_minutes: newOutage.durationMinutes,
         generator_started: newOutage.generatorStarted,
         notes: newOutage.notes,
       }]);
+      scheduleSync(150);
     } catch (err) {
       console.warn('Error inserting outage to Supabase:', err);
     }
   };
 
   const updateOutage = async (id: string, updates: Partial<PowerOutage>) => {
+    const actorName = (currentUser.fullName || currentUser.email || 'Operador').trim();
+    const actorLabel = currentUser.email ? `${actorName} <${currentUser.email}>` : actorName;
     let finalUpdates = { ...updates };
     if (updates.startTime && updates.endTime && updates.durationMinutes === undefined) {
       const s = new Date(updates.startTime).getTime();
       const e = new Date(updates.endTime).getTime();
       finalUpdates.durationMinutes = Math.max(1, Math.round((e - s) / 60000));
+    }
+    if ('endTime' in updates) {
+      if (updates.endTime) {
+        finalUpdates.endedByUserId = updates.endedByUserId || currentUser.id;
+        finalUpdates.endedByName = updates.endedByName || actorName;
+        finalUpdates.endedByEmail = updates.endedByEmail || actorLabel;
+      } else {
+        finalUpdates.endedByUserId = undefined;
+        finalUpdates.endedByName = undefined;
+        finalUpdates.endedByEmail = undefined;
+      }
     }
 
     const updated = outages.map(o => o.id === id ? { ...o, ...finalUpdates } : o);
@@ -1686,13 +1777,19 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
       const dbUpdates: any = {};
       if (finalUpdates.generatorId !== undefined) dbUpdates.generator_id = finalUpdates.generatorId;
       if (finalUpdates.startTime !== undefined) dbUpdates.start_time = finalUpdates.startTime;
-      if (finalUpdates.endTime !== undefined) dbUpdates.end_time = finalUpdates.endTime;
+      if ('endTime' in finalUpdates) {
+        dbUpdates.end_time = finalUpdates.endTime ?? null;
+        dbUpdates.ended_by_user_id = finalUpdates.endTime ? finalUpdates.endedByUserId : null;
+        dbUpdates.ended_by_name = finalUpdates.endTime ? finalUpdates.endedByName : null;
+        dbUpdates.ended_by_email = finalUpdates.endTime ? finalUpdates.endedByEmail : null;
+      }
       if (finalUpdates.durationMinutes !== undefined) dbUpdates.duration_minutes = finalUpdates.durationMinutes;
       if (finalUpdates.generatorStarted !== undefined) dbUpdates.generator_started = finalUpdates.generatorStarted;
       if (finalUpdates.notes !== undefined) dbUpdates.notes = finalUpdates.notes;
 
       if (Object.keys(dbUpdates).length > 0) {
         await supabase.from('power_outages').update(dbUpdates).eq('id', id);
+        scheduleSync(150);
       }
     } catch (err) {
       console.warn('Error updating outage in Supabase:', err);
@@ -2278,7 +2375,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
 
   const updateVehicle = async (id: string, updates: Partial<Vehicle>) => {
     const resolvedUpdates = { ...updates };
-    if (updates.assignedUserId !== undefined) {
+    if ('assignedUserId' in updates) {
       if (!updates.assignedUserId) {
         resolvedUpdates.assignedUserId = undefined;
         resolvedUpdates.assignedUserName = undefined;
@@ -2317,9 +2414,9 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
       if (resolvedUpdates.companyName !== undefined) dbUpdates.company_name = resolvedUpdates.companyName || null;
       if (resolvedUpdates.departmentId !== undefined) dbUpdates.department_id = resolvedUpdates.departmentId || null;
       if (resolvedUpdates.departmentName !== undefined) dbUpdates.department_name = resolvedUpdates.departmentName || null;
-      if (resolvedUpdates.assignedUserId !== undefined) dbUpdates.assigned_user_id = resolvedUpdates.assignedUserId || null;
-      if (resolvedUpdates.assignedUserName !== undefined) dbUpdates.assigned_user_name = resolvedUpdates.assignedUserName || null;
-      if (resolvedUpdates.assignedUserEmail !== undefined) dbUpdates.assigned_user_email = resolvedUpdates.assignedUserEmail || null;
+      if ('assignedUserId' in resolvedUpdates) dbUpdates.assigned_user_id = resolvedUpdates.assignedUserId || null;
+      if ('assignedUserName' in resolvedUpdates) dbUpdates.assigned_user_name = resolvedUpdates.assignedUserName || null;
+      if ('assignedUserEmail' in resolvedUpdates) dbUpdates.assigned_user_email = resolvedUpdates.assignedUserEmail || null;
       if (resolvedUpdates.driverDni !== undefined) dbUpdates.driver_dni = resolvedUpdates.driverDni || null;
       if (resolvedUpdates.driverPhone !== undefined) dbUpdates.driver_phone = resolvedUpdates.driverPhone || null;
       if (resolvedUpdates.driverBloodType !== undefined) dbUpdates.driver_blood_type = resolvedUpdates.driverBloodType || null;

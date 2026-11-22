@@ -131,18 +131,32 @@ export const AuthScreen: React.FC<Props> = ({
           .maybeSingle();
 
         if (dbUser) {
+          let parsedGenIds: string[] = [];
+          if (Array.isArray(dbUser.assigned_generator_ids)) {
+            parsedGenIds = dbUser.assigned_generator_ids;
+          } else if (dbUser.assigned_generator_id) {
+            parsedGenIds = [dbUser.assigned_generator_id];
+          }
           matched = {
             id: dbUser.id,
             email: dbUser.email,
             fullName: dbUser.full_name,
             role: dbUser.role as any,
             password: dbUser.password || undefined,
-            assignedGeneratorId: dbUser.assigned_generator_id,
+            assignedGeneratorId: dbUser.assigned_generator_id || parsedGenIds[0],
+            assignedGeneratorIds: parsedGenIds,
             assignedGeneratorName: dbUser.assigned_generator_name,
             companyId: dbUser.company_id,
             companyName: dbUser.company_name,
             departmentId: dbUser.department_id,
             departmentName: dbUser.department_name,
+            dni: dbUser.dni,
+            phone: dbUser.phone,
+            bloodType: dbUser.blood_type,
+            licenseGrade: dbUser.license_grade,
+            emergencyContactName: dbUser.emergency_contact_name,
+            emergencyContactPhone: dbUser.emergency_contact_phone,
+            city: dbUser.city,
           };
         }
       } catch (dbErr) {
@@ -166,7 +180,9 @@ export const AuthScreen: React.FC<Props> = ({
           matched.fullName,
           matched.role,
           matched.assignedGeneratorId || undefined,
-          matched.assignedGeneratorName || undefined
+          matched.assignedGeneratorName || undefined,
+          matched.id,
+          matched
         );
         return;
       }

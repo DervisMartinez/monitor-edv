@@ -5,11 +5,12 @@ import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useMyMoto } from '../../context/MotoContext';
 import { useTheme } from '../../context/ThemeContext';
 import { COMPONENT_NAMES, COMPONENT_ICONS } from '../../../constants/telemetry';
+import { getOutageEndedBy, getOutageStartedBy } from '../../utils/outageActor';
 
 type FilterType = 'all' | 'horometer' | 'outages' | 'services';
 
 export const HistoryTab = () => {
-  const { horometerLogs, outages, services, activeGenerator } = useMyMoto();
+  const { horometerLogs, outages, services, activeGenerator, appUsers } = useMyMoto();
   const { colors, isDark } = useTheme();
 
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
@@ -38,8 +39,9 @@ export const HistoryTab = () => {
       notes?: string;
     }> = [];
 
-    // 1. Horometer updates
+    // 1. Horometer updates (solo planta asignada activa)
     horometerLogs.forEach(h => {
+      if (!activeGenerator || h.generatorId !== activeGenerator.id) return;
       const d = new Date(h.date);
       list.push({
         id: `h-${h.id}`,
@@ -56,17 +58,22 @@ export const HistoryTab = () => {
       });
     });
 
-    // 2. Power Outages
+    // 2. Power Outages (solo planta asignada activa)
     outages.forEach(o => {
+      if (!activeGenerator || o.generatorId !== activeGenerator.id) return;
       const d = new Date(o.startTime);
       const isReturned = Boolean(o.endTime);
+      const startedBy = getOutageStartedBy(o, appUsers);
+      const endedBy = getOutageEndedBy(o, appUsers);
       list.push({
         id: `o-${o.id}`,
         category: 'outage',
         title: isReturned 
           ? `Corte Eléctrico: ${o.durationMinutes ? `${Math.floor(o.durationMinutes / 60)}h ${o.durationMinutes % 60}m` : 'Resuelto'}`
           : '¡Corte Eléctrico en Curso!',
-        subtitle: `Inicio: ${new Date(o.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} ${isReturned ? `| Regreso: ${new Date(o.endTime!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '| Sin luz actualmente'}`,
+        subtitle: isReturned
+          ? `Inicio: ${new Date(o.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} (${startedBy}) | Regreso: ${new Date(o.endTime!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${endedBy ? ` (${endedBy})` : ''}`
+          : `Inicio: ${new Date(o.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • Notificó: ${startedBy}`,
         dateIso: o.startTime,
         dateFormatted: d.toLocaleDateString([], { day: '2-digit', month: 'short', year: 'numeric' }),
         badge: isReturned ? 'REGRESÓ' : 'ACTIVO',
@@ -77,8 +84,9 @@ export const HistoryTab = () => {
       });
     });
 
-    // 3. Maintenance Services
+    // 3. Maintenance Services (solo planta asignada activa)
     services.forEach(s => {
+      if (!activeGenerator || s.generatorId !== activeGenerator.id) return;
       const d = new Date(s.date);
       list.push({
         id: `s-${s.id}`,
@@ -97,7 +105,7 @@ export const HistoryTab = () => {
 
     // Sort newest first
     return list.sort((a, b) => new Date(b.dateIso).getTime() - new Date(a.dateIso).getTime());
-  }, [horometerLogs, outages, services]);
+  }, [horometerLogs, outages, services, activeGenerator, appUsers]);
 
   const filteredEvents = useMemo(() => {
     if (activeFilter === 'all') return timelineEvents;

@@ -23,6 +23,7 @@ import {
   getServiceStatus,
   GeneratorComponentType 
 } from '../../constants/telemetry';
+import { getOutageEndedBy, getOutageStartedBy } from '../utils/outageActor';
 
 const MONTH_NAMES = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -49,6 +50,8 @@ export const VehicleStatsAndCalendarModal: React.FC<Props> = ({
     activeGenerator, 
     outages, 
     services, 
+    appUsers,
+    currentUser,
     addOutage, 
     startOutage, 
     endOutage,
@@ -116,10 +119,12 @@ export const VehicleStatsAndCalendarModal: React.FC<Props> = ({
   const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
   const firstDayIndex = (new Date(currentYear, currentMonth, 1).getDay() + 6) % 7; // Lunes = 0
 
-  // Group outages by day
+  // Group outages by day (solo cortes de la planta / oficina activa)
   const monthOutages = useMemo(() => {
     const map: Record<number, typeof outages> = {};
+    if (!activeGenerator) return map;
     outages.forEach(o => {
+      if (o.generatorId !== activeGenerator.id) return;
       const d = parseSafeDate(o.startTime);
       if (d.getFullYear() === currentYear && d.getMonth() === currentMonth) {
         const day = d.getDate();
@@ -128,12 +133,14 @@ export const VehicleStatsAndCalendarModal: React.FC<Props> = ({
       }
     });
     return map;
-  }, [outages, currentYear, currentMonth]);
+  }, [outages, activeGenerator, currentYear, currentMonth]);
 
-  // Group services by day
+  // Group services by day (solo servicios de la planta activa)
   const monthServices = useMemo(() => {
     const map: Record<number, typeof services> = {};
+    if (!activeGenerator) return map;
     services.forEach(s => {
+      if (s.generatorId !== activeGenerator.id) return;
       const d = parseSafeDate(s.date);
       if (d.getFullYear() === currentYear && d.getMonth() === currentMonth) {
         const day = d.getDate();
@@ -142,7 +149,7 @@ export const VehicleStatsAndCalendarModal: React.FC<Props> = ({
       }
     });
     return map;
-  }, [services, currentYear, currentMonth]);
+  }, [services, activeGenerator, currentYear, currentMonth]);
 
   // Maintenance countdown calculations
   const countdownStats = useMemo(() => {
@@ -215,7 +222,9 @@ export const VehicleStatsAndCalendarModal: React.FC<Props> = ({
 
     await addOutage({
       generatorId: activeGenerator?.id || 'gen-blue-power-c125',
-      userId: 'user-001',
+      userId: currentUser?.id || 'user-001',
+      userEmail: currentUser?.email ? `${currentUser.fullName} <${currentUser.email}>` : currentUser?.fullName,
+      startedByName: currentUser?.fullName,
       startTime: startIso,
       endTime: endIso,
       durationMinutes,
@@ -348,7 +357,7 @@ export const VehicleStatsAndCalendarModal: React.FC<Props> = ({
                         ¡CORTE ELÉCTRICO EN CURSO!
                       </Text>
                       <Text style={[styles.activeOutageSub, { fontFamily: F.regular }]}>
-                        Inició: {formatHour(activeOutage.startTime)} | Planta suministrando energía
+                        Inició: {formatHour(activeOutage.startTime)} • Notificó: {getOutageStartedBy(activeOutage, appUsers)}
                       </Text>
                     </View>
                     <TouchableOpacity 
@@ -519,6 +528,17 @@ export const VehicleStatsAndCalendarModal: React.FC<Props> = ({
                                 {outage.endTime ? formatHour(outage.endTime) : 'En curso...'}
                               </Text>
                             </View>
+                          </View>
+
+                          <View style={{ marginTop: 6, gap: 2 }}>
+                            <Text style={{ fontFamily: F.semibold, color: textPrimary, fontSize: 11.5 }}>
+                              ⚡ Notificó corte: {getOutageStartedBy(outage, appUsers)}
+                            </Text>
+                            {outage.endTime ? (
+                              <Text style={{ fontFamily: F.semibold, color: '#10B981', fontSize: 11.5 }}>
+                                🟢 Notificó regreso: {getOutageEndedBy(outage, appUsers) || 'Registrado'}
+                              </Text>
+                            ) : null}
                           </View>
 
                           {outage.notes && (

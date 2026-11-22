@@ -13,6 +13,7 @@ import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useMyMoto } from '../../context/MotoContext';
 import { useTheme } from '../../context/ThemeContext';
 import { getServiceStatus, calculateWearPercentage } from '../../../constants/telemetry';
+import { getOutageEndedBy, getOutageStartedBy } from '../../utils/outageActor';
 
 const MONTH_NAMES = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -24,7 +25,11 @@ const WEEK_DAYS = ['LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB', 'DOM'];
 export const OutagesTab: React.FC = () => {
   const { 
     activeGenerator, 
+    userGenerators,
+    selectGenerator,
     outages, 
+    appUsers,
+    currentUser,
     addOutage, 
     startOutage, 
     endOutage, 
@@ -62,10 +67,16 @@ export const OutagesTab: React.FC = () => {
     return new Date();
   };
 
+  // Solo mostrar cortes pertenecientes a la planta / oficina asignada activa
+  const scopedOutages = useMemo(() => {
+    if (!activeGenerator) return [];
+    return outages.filter(o => o.generatorId === activeGenerator.id);
+  }, [outages, activeGenerator]);
+
   // Group outages by day
   const monthOutages = useMemo(() => {
     const map: Record<number, typeof outages> = {};
-    outages.forEach(o => {
+    scopedOutages.forEach(o => {
       const d = parseSafeDate(o.startTime);
       if (d.getFullYear() === currentYear && d.getMonth() === currentMonth) {
         const day = d.getDate();
@@ -74,7 +85,7 @@ export const OutagesTab: React.FC = () => {
       }
     });
     return map;
-  }, [outages, currentYear, currentMonth]);
+  }, [scopedOutages, currentYear, currentMonth]);
 
   // Service countdown metrics
   const serviceStats = useMemo(() => {
@@ -93,6 +104,15 @@ export const OutagesTab: React.FC = () => {
   }, [activeGenerator]);
 
   const selectedDayOutages = monthOutages[selectedDay] || [];
+
+  const latestResolvedOutage = useMemo(() => {
+    const resolved = scopedOutages.filter(o => Boolean(o.endTime));
+    if (resolved.length === 0) return null;
+    return resolved.sort(
+      (a, b) =>
+        new Date(b.endTime || b.startTime).getTime() - new Date(a.endTime || a.startTime).getTime()
+    )[0];
+  }, [scopedOutages]);
 
   const handlePrevMonth = () => setCalendarDate(new Date(currentYear, currentMonth - 1, 1));
   const handleNextMonth = () => setCalendarDate(new Date(currentYear, currentMonth + 1, 1));
@@ -120,7 +140,9 @@ export const OutagesTab: React.FC = () => {
 
     await addOutage({
       generatorId: activeGenerator?.id || 'gen-blue-power-c125',
-      userId: 'user-001',
+      userId: currentUser?.id || 'user-001',
+      userEmail: currentUser?.email ? `${currentUser.fullName} <${currentUser.email}>` : currentUser?.fullName,
+      startedByName: currentUser?.fullName,
       startTime: startIso,
       endTime: endIso,
       durationMinutes,
@@ -197,6 +219,54 @@ export const OutagesTab: React.FC = () => {
           </View>
         </View>
 
+        {/* Filtro de Planta / Oficina Asignada */}
+        {activeGenerator && (
+          <View style={{
+            backgroundColor: cardBg,
+            borderRadius: 12,
+            padding: 12,
+            marginBottom: 12,
+            borderWidth: 1,
+            borderColor: isDark ? 'rgba(59, 130, 246, 0.25)' : '#DBEAFE',
+          }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <MaterialIcons name="location-city" size={16} color={colors.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontFamily: F.bold, fontSize: 10, color: textSecondary, textTransform: 'uppercase' }}>
+                  CALENDARIO DE OFICINA / PLANTA ASIGNADA
+                </Text>
+                <Text style={{ fontFamily: F.extrabold, fontSize: 13, color: textPrimary }} numberOfLines={1}>
+                  {activeGenerator.name}
+                  {activeGenerator.companyName ? ` • ${activeGenerator.companyName}` : ''}
+                </Text>
+              </View>
+            </View>
+            {userGenerators.length > 1 && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }} contentContainerStyle={{ gap: 6 }}>
+                {userGenerators.map(gen => {
+                  const isSel = gen.id === activeGenerator.id;
+                  return (
+                    <TouchableOpacity
+                      key={gen.id}
+                      onPress={() => selectGenerator(gen.id)}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 5,
+                        borderRadius: 999,
+                        backgroundColor: isSel ? colors.primary : (isDark ? '#232733' : '#F1F5F9'),
+                      }}
+                    >
+                      <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? '#FFFFFF' : textSecondary }}>
+                        {gen.name}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </View>
+        )}
+
         {/* 2. Banner de Estado Activo de Corte */}
         {activeOutage ? (
           <View style={styles.alertBanner}>
@@ -206,7 +276,7 @@ export const OutagesTab: React.FC = () => {
                 Corte Eléctrico Activo en la Zona
               </Text>
               <Text style={{ fontFamily: F.regular, color: '#FEE2E2', fontSize: 11 }}>
-                Inició {new Date(activeOutage.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                Inició {new Date(activeOutage.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • Notificó: {getOutageStartedBy(activeOutage, appUsers)}
               </Text>
             </View>
             <TouchableOpacity style={styles.regresoBtn} onPress={() => endOutage()}>
@@ -216,9 +286,23 @@ export const OutagesTab: React.FC = () => {
         ) : (
           <View style={[styles.healthyBanner, { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : '#ECFDF5' }]}>
             <MaterialCommunityIcons name="check-decagram" size={20} color="#10B981" />
-            <Text style={{ fontFamily: F.semibold, color: '#10B981', fontSize: 12, flex: 1 }}>
-              Suministro Eléctrico Comercial Normal
-            </Text>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: F.semibold, color: '#10B981', fontSize: 12 }}>
+                Suministro Eléctrico Comercial Normal
+              </Text>
+              {latestResolvedOutage && (() => {
+                const endedBy = getOutageEndedBy(latestResolvedOutage, appUsers);
+                const startedBy = getOutageStartedBy(latestResolvedOutage, appUsers);
+                const returnTime = latestResolvedOutage.endTime
+                  ? new Date(latestResolvedOutage.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                  : '';
+                return (
+                  <Text style={{ fontFamily: F.medium, color: isDark ? '#34D399' : '#059669', fontSize: 10.5, marginTop: 2 }}>
+                    Último regreso ({returnTime}): {endedBy || startedBy}
+                  </Text>
+                );
+              })()}
+            </View>
             <TouchableOpacity style={styles.huboCorteBtn} onPress={() => startOutage()}>
               <Text style={{ fontFamily: F.bold, color: '#F59E0B', fontSize: 11 }}>⚡ Registrar Corte</Text>
             </TouchableOpacity>
@@ -348,6 +432,17 @@ export const OutagesTab: React.FC = () => {
                       ⏱️ Tiempo sin servicio: {Math.floor(outage.durationMinutes / 60)}h {outage.durationMinutes % 60}m
                     </Text>
                   ) : null}
+
+                  <View style={{ marginTop: 6, gap: 2 }}>
+                    <Text style={{ fontFamily: F.semibold, color: textPrimary, fontSize: 11 }}>
+                      ⚡ Notificó corte: {getOutageStartedBy(outage, appUsers)}
+                    </Text>
+                    {outage.endTime ? (
+                      <Text style={{ fontFamily: F.semibold, color: '#10B981', fontSize: 11 }}>
+                        🟢 Notificó regreso: {getOutageEndedBy(outage, appUsers) || 'Registrado'}
+                      </Text>
+                    ) : null}
+                  </View>
 
                   {outage.notes ? (
                     <Text style={{ fontFamily: F.regular, color: textSecondary, fontSize: 11, marginTop: 4 }}>

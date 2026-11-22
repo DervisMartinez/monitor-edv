@@ -25,6 +25,7 @@ import {
 } from '../../../constants/telemetry';
 import { VehicleStatsAndCalendarModal } from '../../components/VehicleStatsAndCalendarModal';
 import { TechnicalSheetModal } from '../../components/TechnicalSheetModal';
+import { getOutageEndedBy, getOutageStartedBy } from '../../utils/outageActor';
 
 interface DashboardTabProps {
   onNavigateTab?: (tab: 'moto' | 'outages' | 'services' | 'history' | 'profile') => void;
@@ -34,8 +35,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ onNavigateTab }) => 
   const { 
     activeGenerator, 
     generators, 
+    userGenerators: contextUserGenerators,
     selectGenerator, 
     updateHorometer, 
+    outages,
+    appUsers,
     startOutage, 
     endOutage, 
     activeOutage,
@@ -70,14 +74,18 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ onNavigateTab }) => 
     extrabold: 'Montserrat_800ExtraBold',
   };
 
-  // Plantas a cargo del usuario: Superadmin ve toda la flota, operador ve sus plantas asignadas
-  const userGenerators = useMemo(() => {
-    if (currentUser?.role === 'superadmin' || !currentUser?.assignedGeneratorIds || currentUser.assignedGeneratorIds.length === 0) {
-      return generators;
-    }
-    const filtered = generators.filter(g => currentUser.assignedGeneratorIds?.includes(g.id));
-    return filtered.length > 0 ? filtered : generators;
-  }, [generators, currentUser]);
+  // Plantas a cargo del usuario: Superadmin ve toda la flota, operador ve estrictamente sus plantas asignadas
+  const userGenerators = contextUserGenerators;
+
+  const latestResolvedOutage = useMemo(() => {
+    if (!activeGenerator) return null;
+    const resolved = outages.filter(o => o.generatorId === activeGenerator.id && Boolean(o.endTime));
+    if (resolved.length === 0) return null;
+    return resolved.sort(
+      (a, b) =>
+        new Date(b.endTime || b.startTime).getTime() - new Date(a.endTime || a.startTime).getTime()
+    )[0];
+  }, [outages, activeGenerator]);
 
   // Calculations for Service Countdown
   const serviceStats = useMemo(() => {
@@ -272,7 +280,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ onNavigateTab }) => 
                 ⚠️ CORTE ELÉCTRICO ACTIVO
               </Text>
               <Text style={{ fontFamily: F.medium, color: '#FEE2E2', fontSize: 11 }}>
-                Inició a las {new Date(activeOutage.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. La planta suministra energía de respaldo.
+                Inició a las {new Date(activeOutage.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • Notificó: {getOutageStartedBy(activeOutage, appUsers)}. La planta suministra respaldo.
               </Text>
             </View>
           </View>
@@ -296,6 +304,19 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ onNavigateTab }) => 
             <Text style={{ fontFamily: F.regular, color: textSecondary, fontSize: 11 }}>
               Suministro normal. Planta en modo automático (ATS).
             </Text>
+            {latestResolvedOutage && (() => {
+              const endedBy = getOutageEndedBy(latestResolvedOutage, appUsers);
+              const startedBy = getOutageStartedBy(latestResolvedOutage, appUsers);
+              const returnTime = latestResolvedOutage.endTime
+                ? new Date(latestResolvedOutage.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : '';
+              return (
+                <Text style={{ fontFamily: F.semibold, color: isDark ? '#34D399' : '#059669', fontSize: 10.5, marginTop: 3 }}>
+                  Último regreso ({returnTime}): {endedBy || startedBy}
+                  {endedBy && startedBy !== endedBy ? ` • Inició: ${startedBy}` : ''}
+                </Text>
+              );
+            })()}
           </View>
           <TouchableOpacity 
             style={styles.reportCutBtn}

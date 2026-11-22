@@ -50,6 +50,10 @@ export interface PowerOutage {
   generatorId: string;
   userId: string;
   userEmail?: string;
+  startedByName?: string;   // Nombre del usuario que activó el corte eléctrico
+  endedByUserId?: string;   // ID del usuario que notificó el regreso de electricidad
+  endedByName?: string;     // Nombre del usuario que notificó el regreso de electricidad
+  endedByEmail?: string;    // Correo/etiqueta del usuario que notificó el regreso de electricidad
   startTime: string;      // Fecha y hora del inicio del corte eléctrico (ISO)
   endTime?: string | null;// Fecha y hora de restablecimiento (ISO o null si activo)
   durationMinutes?: number;// Minutos totales sin servicio eléctrico

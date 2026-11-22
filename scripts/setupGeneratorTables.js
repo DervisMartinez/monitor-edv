@@ -67,6 +67,10 @@ const setupDB = async () => {
         generator_id TEXT,
         user_id TEXT,
         user_email TEXT,
+        started_by_name TEXT,
+        ended_by_user_id TEXT,
+        ended_by_name TEXT,
+        ended_by_email TEXT,
         start_time TIMESTAMP WITH TIME ZONE NOT NULL,
         end_time TIMESTAMP WITH TIME ZONE,
         duration_minutes INTEGER,
@@ -74,6 +78,10 @@ const setupDB = async () => {
         notes TEXT,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
       );
+      ALTER TABLE public.power_outages ADD COLUMN IF NOT EXISTS started_by_name TEXT;
+      ALTER TABLE public.power_outages ADD COLUMN IF NOT EXISTS ended_by_user_id TEXT;
+      ALTER TABLE public.power_outages ADD COLUMN IF NOT EXISTS ended_by_name TEXT;
+      ALTER TABLE public.power_outages ADD COLUMN IF NOT EXISTS ended_by_email TEXT;
     `);
     console.log('Table power_outages created/verified.');
 

@@ -28,6 +28,7 @@ import {
   formatMinutesDuration,
   formatSignedPct,
 } from '../../../domain/analytics/fleetAnalytics';
+import { getOutageEndedBy, getOutageStartedBy } from '../../utils/outageActor';
 
 type AdminTab = 'overview' | 'analytics' | 'vehicles' | 'users' | 'generators' | 'companies' | 'horometers' | 'outages' | 'services';
 
@@ -2142,14 +2143,26 @@ export const AdminDashboard: React.FC = () => {
                           </View>
 
                           {/* Inicio Apagón */}
-                          <Text style={{ flex: 2, fontFamily: F.medium, color: textPrimary, fontSize: 12 }}>
-                            {new Date(o.startTime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
-                          </Text>
+                          <View style={{ flex: 2 }}>
+                            <Text style={{ fontFamily: F.medium, color: textPrimary, fontSize: 12 }}>
+                              {new Date(o.startTime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+                            </Text>
+                            <Text style={{ fontFamily: F.semibold, color: '#F59E0B', fontSize: 10, marginTop: 2 }} numberOfLines={1}>
+                              Notificó: {getOutageStartedBy(o, appUsers)}
+                            </Text>
+                          </View>
 
                           {/* Restablecimiento */}
-                          <Text style={{ flex: 2, fontFamily: F.medium, color: isActive ? '#EF4444' : textSecondary, fontSize: 12 }}>
-                            {o.endTime ? new Date(o.endTime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '⚡ En curso...'}
-                          </Text>
+                          <View style={{ flex: 2 }}>
+                            <Text style={{ fontFamily: F.medium, color: isActive ? '#EF4444' : textSecondary, fontSize: 12 }}>
+                              {o.endTime ? new Date(o.endTime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '⚡ En curso...'}
+                            </Text>
+                            {o.endTime && (
+                              <Text style={{ fontFamily: F.semibold, color: '#10B981', fontSize: 10, marginTop: 2 }} numberOfLines={1}>
+                                Notificó: {getOutageEndedBy(o, appUsers) || 'Registrado'}
+                              </Text>
+                            )}
+                          </View>
 
                           {/* Duración */}
                           <Text style={{ flex: 1.4, fontFamily: F.extrabold, color: isActive ? '#EF4444' : colors.primary, fontSize: 12 }}>

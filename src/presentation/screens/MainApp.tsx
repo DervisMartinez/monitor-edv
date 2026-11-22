@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { 
   View, 
   Text, 
@@ -27,23 +27,45 @@ import { isWebPlatform } from '../utils/platformMode';
 import { AdminDashboard } from '../components/web/AdminDashboard';
 import { TechnicalSheetModal } from '../components/TechnicalSheetModal';
 import { VehicleStatsAndCalendarModal } from '../components/VehicleStatsAndCalendarModal';
+import { VehicleDashboardTab } from '../components/vehicle/VehicleDashboardTab';
+import { VehicleServicesTab } from '../components/vehicle/VehicleServicesTab';
+import { VehicleWalletTab } from '../components/vehicle/VehicleWalletTab';
+import { VehicleHistoryTab } from '../components/vehicle/VehicleHistoryTab';
+import { VehicleReportModal } from '../components/VehicleReportModal';
+import { VehicleComponentType } from '../../domain/entities/Vehicle';
+import { getOutageEndedBy, getOutageStartedBy } from '../utils/outageActor';
 
 export const MainApp = () => {
   const { colors, mode, isDark } = useTheme();
-  const { 
-    activeGenerator, 
-    updateHorometer, 
-    startOutage, 
-    endOutage, 
+  const {
+    activeGenerator,
+    updateHorometer,
+    startOutage,
+    endOutage,
     activeOutage,
     addService,
-    currentUser 
+    currentUser,
+    appUsers,
+    hasAssignedVehicles,
+    activeVehicle,
+    userVehicles,
   } = useMyMoto();
 
   const [activeTab, setActiveTab] = useState<'moto' | 'outages' | 'services' | 'history' | 'profile'>('moto');
   const [visitedTabs, setVisitedTabs] = useState<Set<string>>(new Set(['moto']));
+  const [moduleMode, setModuleMode] = useState<'generator' | 'vehicle'>('generator');
+  const [vehicleTab, setVehicleTab] = useState<'vehicle' | 'services' | 'wallet' | 'history' | 'profile'>('vehicle');
+  const [vehicleServiceComp, setVehicleServiceComp] = useState<VehicleComponentType | undefined>(undefined);
+  const [vehicleReportVisible, setVehicleReportVisible] = useState(false);
+  const [triggerVehicleOdo, setTriggerVehicleOdo] = useState(false);
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
+
+  useEffect(() => {
+    if (!hasAssignedVehicles && moduleMode === 'vehicle') {
+      setModuleMode('generator');
+    }
+  }, [hasAssignedVehicles, moduleMode]);
 
   // If on Web platform, render the Superuser Admin Dashboard directly!
   const isWeb = isWebPlatform();
@@ -144,34 +166,171 @@ export const MainApp = () => {
 
         {/* MOBILE MAIN VIEW - TABS PERSIST IN MEMORY FOR INSTANT NAVIGATION */}
         <View style={{ flex: 1 }}>
-          <View style={{ flex: 1, display: activeTab === 'moto' ? 'flex' : 'none' }}>
-            <DashboardTab onNavigateTab={handleSelectTab} />
-          </View>
+          {(!hasAssignedVehicles || moduleMode === 'generator') ? (
+            <>
+              <View style={{ flex: 1, display: activeTab === 'moto' ? 'flex' : 'none' }}>
+                <DashboardTab onNavigateTab={handleSelectTab} />
+              </View>
 
-          {visitedTabs.has('outages') && (
-            <View style={{ flex: 1, display: activeTab === 'outages' ? 'flex' : 'none' }}>
-              <OutagesTab />
-            </View>
-          )}
+              {visitedTabs.has('outages') && (
+                <View style={{ flex: 1, display: activeTab === 'outages' ? 'flex' : 'none' }}>
+                  <OutagesTab />
+                </View>
+              )}
 
-          {visitedTabs.has('services') && (
-            <View style={{ flex: 1, display: activeTab === 'services' ? 'flex' : 'none' }}>
-              <ServicesTab />
-            </View>
-          )}
+              {visitedTabs.has('services') && (
+                <View style={{ flex: 1, display: activeTab === 'services' ? 'flex' : 'none' }}>
+                  <ServicesTab />
+                </View>
+              )}
 
-          {visitedTabs.has('history') && (
-            <View style={{ flex: 1, display: activeTab === 'history' ? 'flex' : 'none' }}>
-              <HistoryTab />
-            </View>
-          )}
+              {visitedTabs.has('history') && (
+                <View style={{ flex: 1, display: activeTab === 'history' ? 'flex' : 'none' }}>
+                  <HistoryTab />
+                </View>
+              )}
 
-          {visitedTabs.has('profile') && (
-            <View style={{ flex: 1, display: activeTab === 'profile' ? 'flex' : 'none' }}>
-              <ProfileTab />
+              {visitedTabs.has('profile') && (
+                <View style={{ flex: 1, display: activeTab === 'profile' ? 'flex' : 'none' }}>
+                  <ProfileTab />
+                </View>
+              )}
+            </>
+          ) : (
+            <View style={{ flex: 1, paddingTop: Platform.OS !== 'web' && vehicleTab !== 'profile' ? insets.top : 0 }}>
+              {vehicleTab === 'vehicle' && (
+                <VehicleDashboardTab
+                  onNavigateTab={(tab, comp) => {
+                    if (comp) setVehicleServiceComp(comp);
+                    setVehicleTab(tab);
+                  }}
+                  onOpenReport={() => setVehicleReportVisible(true)}
+                  triggerOdoModal={triggerVehicleOdo}
+                  onConsumeOdoTrigger={() => setTriggerVehicleOdo(false)}
+                />
+              )}
+              {vehicleTab === 'services' && <VehicleServicesTab initialComponent={vehicleServiceComp} />}
+              {vehicleTab === 'wallet' && <VehicleWalletTab />}
+              {vehicleTab === 'history' && <VehicleHistoryTab />}
+              {vehicleTab === 'profile' && <ProfileTab />}
             </View>
           )}
         </View>
+
+        {/* SELECTOR MODULAR INFERIOR (SOLO si el usuario tiene al menos 1 vehículo asignado en 8081) */}
+        {hasAssignedVehicles && (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingHorizontal: 14,
+              paddingTop: 10,
+              paddingBottom: 18,
+              borderTopWidth: 1,
+              borderTopColor: borderHairline,
+              backgroundColor: barBg,
+              gap: 8,
+              zIndex: 1,
+            }}
+          >
+            <View
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                backgroundColor: isDark ? '#0B111E' : '#F1F5F9',
+                borderRadius: 999,
+                padding: 3,
+                borderWidth: 1,
+                borderColor: borderHairline,
+                gap: 4,
+              }}
+            >
+              <TouchableOpacity
+                onPress={() => setModuleMode('generator')}
+                style={{
+                  flex: 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  paddingVertical: 7,
+                  borderRadius: 999,
+                  backgroundColor: moduleMode === 'generator' ? colors.primary : 'transparent',
+                }}
+                activeOpacity={0.85}
+              >
+                <MaterialCommunityIcons
+                  name="engine"
+                  size={15}
+                  color={moduleMode === 'generator' ? colors.onPrimary : colors.onSurfaceVariant}
+                />
+                <Text
+                  style={{
+                    fontFamily: F.bold,
+                    fontSize: 11.5,
+                    color: moduleMode === 'generator' ? colors.onPrimary : colors.onSurfaceVariant,
+                  }}
+                >
+                  Planta
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setModuleMode('vehicle')}
+                style={{
+                  flex: 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  paddingVertical: 7,
+                  borderRadius: 999,
+                  backgroundColor: moduleMode === 'vehicle' ? '#8B5CF6' : 'transparent',
+                }}
+                activeOpacity={0.85}
+              >
+                <MaterialIcons
+                  name={activeVehicle?.vehicleType === 'car' ? 'directions-car' : 'two-wheeler'}
+                  size={15}
+                  color={moduleMode === 'vehicle' ? '#FFFFFF' : colors.onSurfaceVariant}
+                />
+                <Text
+                  style={{
+                    fontFamily: F.bold,
+                    fontSize: 11.5,
+                    color: moduleMode === 'vehicle' ? '#FFFFFF' : colors.onSurfaceVariant,
+                  }}
+                >
+                  Vehículo{userVehicles.length > 1 ? ` (${userVehicles.length})` : ''}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {moduleMode === 'vehicle' && (
+              <TouchableOpacity
+                onPress={() => setVehicleTab('profile')}
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 18,
+                  backgroundColor: vehicleTab === 'profile' ? colors.primary : (isDark ? '#151E32' : '#F1F5F9'),
+                  borderWidth: 1,
+                  borderColor: borderHairline,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                }}
+                accessibilityLabel="Perfil y Ficha de Piloto"
+              >
+                <MaterialIcons
+                  name="person"
+                  size={18}
+                  color={vehicleTab === 'profile' ? colors.onPrimary : colors.onSurfaceVariant}
+                />
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
 
         {/* MOBILE BOTTOM NAVIGATION BAR */}
         <View style={[
@@ -182,50 +341,96 @@ export const MainApp = () => {
             paddingBottom: Math.max(insets.bottom + 8, Platform.OS === 'ios' ? 24 : 14),
           }
         ]}>
-          {/* Left 2 Tabs: Planta, Cortes */}
-          <View style={styles.navGroup}>
-            <TouchableOpacity 
-              style={styles.navButton}
-              onPress={() => handleSelectTab('moto')}
-              activeOpacity={0.7}
-            >
-              <MaterialCommunityIcons 
-                name="engine" 
-                size={22} 
-                color={activeTab === 'moto' ? colors.primary : colors.onSurfaceVariant} 
-              />
-              <Text style={[
-                styles.navLabel,
-                { 
-                  fontFamily: activeTab === 'moto' ? F.bold : F.medium,
-                  color: activeTab === 'moto' ? colors.primary : colors.onSurfaceVariant 
-                }
-              ]}>
-                Planta
-              </Text>
-            </TouchableOpacity>
+          {/* Left 2 Tabs */}
+          {(!hasAssignedVehicles || moduleMode === 'generator') ? (
+            <View style={styles.navGroup}>
+              <TouchableOpacity 
+                style={styles.navButton}
+                onPress={() => handleSelectTab('moto')}
+                activeOpacity={0.7}
+              >
+                <MaterialCommunityIcons 
+                  name="engine" 
+                  size={22} 
+                  color={activeTab === 'moto' ? colors.primary : colors.onSurfaceVariant} 
+                />
+                <Text style={[
+                  styles.navLabel,
+                  { 
+                    fontFamily: activeTab === 'moto' ? F.bold : F.medium,
+                    color: activeTab === 'moto' ? colors.primary : colors.onSurfaceVariant 
+                  }
+                ]}>
+                  Planta
+                </Text>
+              </TouchableOpacity>
 
-            <TouchableOpacity 
-              style={styles.navButton}
-              onPress={() => handleSelectTab('outages')}
-              activeOpacity={0.7}
-            >
-              <MaterialIcons 
-                name="calendar-month" 
-                size={22} 
-                color={activeTab === 'outages' ? colors.primary : colors.onSurfaceVariant} 
-              />
-              <Text style={[
-                styles.navLabel,
-                { 
-                  fontFamily: activeTab === 'outages' ? F.bold : F.medium,
-                  color: activeTab === 'outages' ? colors.primary : colors.onSurfaceVariant 
-                }
-              ]}>
-                Cortes
-              </Text>
-            </TouchableOpacity>
-          </View>
+              <TouchableOpacity 
+                style={styles.navButton}
+                onPress={() => handleSelectTab('outages')}
+                activeOpacity={0.7}
+              >
+                <MaterialIcons 
+                  name="calendar-month" 
+                  size={22} 
+                  color={activeTab === 'outages' ? colors.primary : colors.onSurfaceVariant} 
+                />
+                <Text style={[
+                  styles.navLabel,
+                  { 
+                    fontFamily: activeTab === 'outages' ? F.bold : F.medium,
+                    color: activeTab === 'outages' ? colors.primary : colors.onSurfaceVariant 
+                  }
+                ]}>
+                  Cortes
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={styles.navGroup}>
+              <TouchableOpacity 
+                style={styles.navButton}
+                onPress={() => setVehicleTab('vehicle')}
+                activeOpacity={0.7}
+              >
+                <MaterialIcons 
+                  name={activeVehicle?.vehicleType === 'car' ? 'directions-car' : 'two-wheeler'} 
+                  size={22} 
+                  color={vehicleTab === 'vehicle' ? '#8B5CF6' : colors.onSurfaceVariant} 
+                />
+                <Text style={[
+                  styles.navLabel,
+                  { 
+                    fontFamily: vehicleTab === 'vehicle' ? F.bold : F.medium,
+                    color: vehicleTab === 'vehicle' ? '#8B5CF6' : colors.onSurfaceVariant 
+                  }
+                ]}>
+                  Vehículo
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                style={styles.navButton}
+                onPress={() => setVehicleTab('services')}
+                activeOpacity={0.7}
+              >
+                <MaterialIcons 
+                  name="build" 
+                  size={20} 
+                  color={vehicleTab === 'services' ? '#8B5CF6' : colors.onSurfaceVariant} 
+                />
+                <Text style={[
+                  styles.navLabel,
+                  { 
+                    fontFamily: vehicleTab === 'services' ? F.bold : F.medium,
+                    color: vehicleTab === 'services' ? '#8B5CF6' : colors.onSurfaceVariant 
+                  }
+                ]}>
+                  Servicios
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           {/* Central Raised [+] Button */}
           <View style={styles.centerButtonWrapper}>
@@ -244,49 +449,96 @@ export const MainApp = () => {
           </View>
 
           {/* Right 2 Tabs: Servicios, Perfil */}
-          <View style={styles.navGroup}>
-            <TouchableOpacity 
-              style={styles.navButton}
-              onPress={() => handleSelectTab('services')}
-              activeOpacity={0.7}
-            >
-              <MaterialIcons 
-                name="build" 
-                size={20} 
-                color={activeTab === 'services' ? colors.primary : colors.onSurfaceVariant} 
-              />
-              <Text style={[
-                styles.navLabel,
-                { 
-                  fontFamily: activeTab === 'services' ? F.bold : F.medium,
-                  color: activeTab === 'services' ? colors.primary : colors.onSurfaceVariant 
-                }
-              ]}>
-                Servicios
-              </Text>
-            </TouchableOpacity>
+          {/* Right 2 Tabs */}
+          {(!hasAssignedVehicles || moduleMode === 'generator') ? (
+            <View style={styles.navGroup}>
+              <TouchableOpacity 
+                style={styles.navButton}
+                onPress={() => handleSelectTab('services')}
+                activeOpacity={0.7}
+              >
+                <MaterialIcons 
+                  name="build" 
+                  size={20} 
+                  color={activeTab === 'services' ? colors.primary : colors.onSurfaceVariant} 
+                />
+                <Text style={[
+                  styles.navLabel,
+                  { 
+                    fontFamily: activeTab === 'services' ? F.bold : F.medium,
+                    color: activeTab === 'services' ? colors.primary : colors.onSurfaceVariant 
+                  }
+                ]}>
+                  Servicios
+                </Text>
+              </TouchableOpacity>
 
-            <TouchableOpacity 
-              style={styles.navButton}
-              onPress={() => handleSelectTab('profile')}
-              activeOpacity={0.7}
-            >
-              <MaterialIcons 
-                name="person" 
-                size={22} 
-                color={activeTab === 'profile' ? colors.primary : colors.onSurfaceVariant} 
-              />
-              <Text style={[
-                styles.navLabel,
-                { 
-                  fontFamily: activeTab === 'profile' ? F.bold : F.medium,
-                  color: activeTab === 'profile' ? colors.primary : colors.onSurfaceVariant 
-                }
-              ]}>
-                Perfil
-              </Text>
-            </TouchableOpacity>
-          </View>
+              <TouchableOpacity 
+                style={styles.navButton}
+                onPress={() => handleSelectTab('profile')}
+                activeOpacity={0.7}
+              >
+                <MaterialIcons 
+                  name="person" 
+                  size={22} 
+                  color={activeTab === 'profile' ? colors.primary : colors.onSurfaceVariant} 
+                />
+                <Text style={[
+                  styles.navLabel,
+                  { 
+                    fontFamily: activeTab === 'profile' ? F.bold : F.medium,
+                    color: activeTab === 'profile' ? colors.primary : colors.onSurfaceVariant 
+                  }
+                ]}>
+                  Perfil
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={styles.navGroup}>
+              <TouchableOpacity 
+                style={styles.navButton}
+                onPress={() => setVehicleTab('wallet')}
+                activeOpacity={0.7}
+              >
+                <MaterialIcons 
+                  name="account-balance-wallet" 
+                  size={21} 
+                  color={vehicleTab === 'wallet' ? '#8B5CF6' : colors.onSurfaceVariant} 
+                />
+                <Text style={[
+                  styles.navLabel,
+                  { 
+                    fontFamily: vehicleTab === 'wallet' ? F.bold : F.medium,
+                    color: vehicleTab === 'wallet' ? '#8B5CF6' : colors.onSurfaceVariant 
+                  }
+                ]}>
+                  Guantera
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                style={styles.navButton}
+                onPress={() => setVehicleTab('history')}
+                activeOpacity={0.7}
+              >
+                <MaterialIcons 
+                  name="history" 
+                  size={22} 
+                  color={vehicleTab === 'history' ? '#8B5CF6' : colors.onSurfaceVariant} 
+                />
+                <Text style={[
+                  styles.navLabel,
+                  { 
+                    fontFamily: vehicleTab === 'history' ? F.bold : F.medium,
+                    color: vehicleTab === 'history' ? '#8B5CF6' : colors.onSurfaceVariant 
+                  }
+                ]}>
+                  Bitácora
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
 
       </View>
@@ -299,9 +551,80 @@ export const MainApp = () => {
           onPress={() => setQuickActionVisible(false)}
         >
           <View style={[styles.actionSheetCard, { backgroundColor: isDark ? '#191C24' : '#FFFFFF' }]}>
-            <Text style={{ fontFamily: F.bold, color: colors.onSurface, fontSize: 16, marginBottom: 14 }}>
-              Acción Rápida de Planta Eléctrica
-            </Text>
+            {hasAssignedVehicles && moduleMode === 'vehicle' ? (
+              <>
+                <Text style={{ fontFamily: F.bold, color: colors.onSurface, fontSize: 16, marginBottom: 14 }}>
+                  Acción Rápida Vehicular ({activeVehicle?.brand} {activeVehicle?.model})
+                </Text>
+
+                <TouchableOpacity
+                  style={styles.actionOptionRow}
+                  onPress={() => {
+                    setQuickActionVisible(false);
+                    setVehicleTab('vehicle');
+                    setTriggerVehicleOdo(true);
+                  }}
+                >
+                  <View style={[styles.actionIconCircle, { backgroundColor: 'rgba(139, 92, 246, 0.16)' }]}>
+                    <MaterialIcons name="speed" size={22} color="#8B5CF6" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontFamily: F.bold, color: colors.onSurface, fontSize: 14 }}>
+                      Actualizar Odómetro Actual
+                    </Text>
+                    <Text style={{ fontFamily: F.regular, color: colors.onSurfaceVariant, fontSize: 11 }}>
+                      Registrar kilometraje en ruta ({activeVehicle?.currentOdometer.toLocaleString() || 0} km)
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.actionOptionRow}
+                  onPress={() => {
+                    setQuickActionVisible(false);
+                    setVehicleServiceComp('fuel');
+                    setVehicleTab('services');
+                  }}
+                >
+                  <View style={[styles.actionIconCircle, { backgroundColor: 'rgba(245, 158, 11, 0.16)' }]}>
+                    <MaterialIcons name="local-gas-station" size={22} color="#F59E0B" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontFamily: F.bold, color: colors.onSurface, fontSize: 14 }}>
+                      Cargar Combustible / Gasolina
+                    </Text>
+                    <Text style={{ fontFamily: F.regular, color: colors.onSurfaceVariant, fontSize: 11 }}>
+                      Anotar litros, costo USD y estación de servicio
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.actionOptionRow}
+                  onPress={() => {
+                    setQuickActionVisible(false);
+                    setVehicleServiceComp('oil');
+                    setVehicleTab('services');
+                  }}
+                >
+                  <View style={[styles.actionIconCircle, { backgroundColor: 'rgba(59, 130, 246, 0.16)' }]}>
+                    <MaterialIcons name="build" size={22} color="#3B82F6" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontFamily: F.bold, color: colors.onSurface, fontSize: 14 }}>
+                      Registrar Mantenimiento Mecánico
+                    </Text>
+                    <Text style={{ fontFamily: F.regular, color: colors.onSurfaceVariant, fontSize: 11 }}>
+                      Cambio de aceite, frenos, cauchos o correa
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
+                <Text style={{ fontFamily: F.bold, color: colors.onSurface, fontSize: 16, marginBottom: 14 }}>
+                  Acción Rápida de Planta Eléctrica
+                </Text>
 
             {/* Opción 1: Actualizar Horómetro */}
             <TouchableOpacity
@@ -331,11 +654,19 @@ export const MainApp = () => {
               onPress={async () => {
                 setQuickActionVisible(false);
                 if (activeOutage) {
-                  await endOutage();
-                  Alert.alert('Energía Restablecida', 'Se registró el regreso de la red eléctrica.');
+                  const closed = await endOutage();
+                  const actor = (closed ? getOutageEndedBy(closed, appUsers) : null) || currentUser?.fullName || 'Operador';
+                  Alert.alert(
+                    'Energía Restablecida',
+                    `Regreso de la red eléctrica sincronizado.\nNotificó: ${actor}`
+                  );
                 } else {
-                  await startOutage();
-                  Alert.alert('Corte Eléctrico', 'Se registró el corte eléctrico. Planta en marcha.');
+                  const created = await startOutage();
+                  const actor = getOutageStartedBy(created, appUsers);
+                  Alert.alert(
+                    'Corte Eléctrico Activo',
+                    `Inicio de corte sincronizado con el equipo.\nNotificó: ${actor}`
+                  );
                 }
               }}
             >
@@ -377,6 +708,8 @@ export const MainApp = () => {
                 </Text>
               </View>
             </TouchableOpacity>
+              </>
+            )}
           </View>
         </TouchableOpacity>
       </Modal>
@@ -506,6 +839,14 @@ export const MainApp = () => {
         onClose={() => setCalModalVisible(false)}
       />
 
+      {hasAssignedVehicles && (
+        <VehicleReportModal
+          visible={vehicleReportVisible}
+          onClose={() => setVehicleReportVisible(false)}
+          vehicle={activeVehicle}
+        />
+      )}
+
     </View>
   );
 };
@@ -532,6 +873,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingTop: 8,
     borderTopWidth: 1,
+    position: 'relative',
+    zIndex: 20,
+    elevation: 16,
   },
   navGroup: {
     flex: 1,

@@ -10,13 +10,16 @@ import {
   ActivityIndicator,
   useWindowDimensions,
   Platform,
-  Alert
+  Alert,
+  TextInput
 } from 'react-native';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { useMyMoto } from '../../context/MotoContext';
+import { useMyMoto, isCarVehicle } from '../../context/MotoContext';
 import { useTheme } from '../../context/ThemeContext';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Generator } from '../../../domain/entities/Generator';
+import { VehicleReportModal } from '../../components/VehicleReportModal';
+import { Vehicle } from '../../../domain/entities/Vehicle';
 
 export const ProfileTab: React.FC = () => {
   const { 
@@ -28,6 +31,10 @@ export const ProfileTab: React.FC = () => {
     setIsAddingMoto, 
     currentUser, 
     isSuperUser,
+    userVehicles,
+    hasAssignedVehicles,
+    selectVehicle,
+    updateAppUser,
     logout 
   } = useMyMoto();
   const { colors, isDark, toggleTheme } = useTheme();
@@ -37,6 +44,38 @@ export const ProfileTab: React.FC = () => {
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [plantActionTarget, setPlantActionTarget] = useState<{ id: string; name: string; isDeleteDB: boolean } | null>(null);
+  const [reportVehicle, setReportVehicle] = useState<Vehicle | null>(null);
+  const [showPilotModal, setShowPilotModal] = useState(false);
+  const [pilotDni, setPilotDni] = useState(currentUser?.dni || '');
+  const [pilotPhone, setPilotPhone] = useState(currentUser?.phone || '');
+  const [pilotBlood, setPilotBlood] = useState(currentUser?.bloodType || 'O+');
+  const [pilotLicense, setPilotLicense] = useState(currentUser?.licenseGrade || '');
+  const [pilotSosName, setPilotSosName] = useState(currentUser?.emergencyContactName || '');
+  const [pilotSosPhone, setPilotSosPhone] = useState(currentUser?.emergencyContactPhone || '');
+
+  const handleOpenPilotModal = () => {
+    setPilotDni(currentUser?.dni || userVehicles[0]?.driverDni || '');
+    setPilotPhone(currentUser?.phone || userVehicles[0]?.driverPhone || '');
+    setPilotBlood(currentUser?.bloodType || userVehicles[0]?.driverBloodType || 'O+');
+    setPilotLicense(currentUser?.licenseGrade || userVehicles[0]?.driverLicenseGrade || '');
+    setPilotSosName(currentUser?.emergencyContactName || userVehicles[0]?.driverEmergencyContact || '');
+    setPilotSosPhone(currentUser?.emergencyContactPhone || userVehicles[0]?.driverEmergencyPhone || '');
+    setShowPilotModal(true);
+  };
+
+  const handleSavePilotInfo = async () => {
+    if (!currentUser?.id) return;
+    await updateAppUser(currentUser.id, {
+      dni: pilotDni.trim() || undefined,
+      phone: pilotPhone.trim() || undefined,
+      bloodType: pilotBlood.trim() || undefined,
+      licenseGrade: pilotLicense.trim() || undefined,
+      emergencyContactName: pilotSosName.trim() || undefined,
+      emergencyContactPhone: pilotSosPhone.trim() || undefined,
+    });
+    setShowPilotModal(false);
+    Alert.alert('Ficha Actualizada', 'Tu información de piloto y contacto SOS fue sincronizada.');
+  };
 
   // Plantas asignadas al usuario: Superadmin ve toda la flota, operador ve las plantas a su cargo
   const displayGenerators = useMemo(() => {
@@ -254,6 +293,95 @@ export const ProfileTab: React.FC = () => {
           </View>
         </View>
 
+        {/* Vehículos Corporativos Asignados (SOLO visible si tiene vehículo a su cargo desde 8081) */}
+        {hasAssignedVehicles && (
+          <View style={{ marginTop: 22 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 15 }}>
+                Vehículo(s) a tu Cargo ({userVehicles.length})
+              </Text>
+              <TouchableOpacity
+                onPress={handleOpenPilotModal}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  backgroundColor: isDark ? 'rgba(56,189,248,0.16)' : '#EFF6FF',
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 999,
+                }}
+              >
+                <MaterialIcons name="badge" size={14} color={colors.primary} />
+                <Text style={{ fontFamily: F.bold, fontSize: 11, color: colors.primary }}>Ficha Piloto</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ gap: 10 }}>
+              {userVehicles.map(veh => (
+                <View
+                  key={veh.id}
+                  style={{
+                    backgroundColor: cardBg,
+                    borderRadius: 14,
+                    padding: 14,
+                    borderWidth: 1,
+                    borderColor: isDark ? 'rgba(139,92,246,0.35)' : '#DDD6FE',
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                      <View
+                        style={{
+                          width: 40,
+                          height: 40,
+                          borderRadius: 12,
+                          backgroundColor: 'rgba(139,92,246,0.14)',
+                          justifyContent: 'center',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <MaterialIcons
+                          name={isCarVehicle(veh) ? 'directions-car' : 'two-wheeler'}
+                          size={20}
+                          color="#8B5CF6"
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 13.5 }} numberOfLines={1}>
+                          {veh.brand} {veh.model} ({veh.year})
+                        </Text>
+                        <Text style={{ fontFamily: F.medium, color: textSecondary, fontSize: 11 }} numberOfLines={1}>
+                          {veh.plate ? `Placa: ${veh.plate} • ` : ''}{veh.currentOdometer.toLocaleString()} km
+                        </Text>
+                      </View>
+                    </View>
+
+                    <TouchableOpacity
+                      onPress={() => {
+                        selectVehicle(veh.id);
+                        setReportVehicle(veh);
+                      }}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 4,
+                        backgroundColor: 'rgba(239,68,68,0.12)',
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: 10,
+                      }}
+                    >
+                      <MaterialIcons name="picture-as-pdf" size={14} color="#EF4444" />
+                      <Text style={{ fontFamily: F.bold, fontSize: 10.5, color: '#EF4444' }}>PDF</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
         {/* Logout Button */}
         <TouchableOpacity 
           style={styles.logoutBtn}
@@ -397,6 +525,137 @@ export const ProfileTab: React.FC = () => {
           </View>
         </View>
       </Modal>
+
+      {/* MODAL: FICHA DE PILOTO / EMERGENCIA */}
+      <Modal
+        visible={showPilotModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowPilotModal(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.confirmDialog, { backgroundColor: cardBg }]}>
+            <Text style={{ fontFamily: F.extrabold, color: textPrimary, fontSize: 17, marginBottom: 4 }}>
+              Ficha de Conductor / SOS
+            </Text>
+            <Text style={{ fontFamily: F.regular, color: textSecondary, fontSize: 11.5, marginBottom: 12 }}>
+              Datos vinculados a tus reportes y billetera vehicular.
+            </Text>
+
+            <View style={{ gap: 8 }}>
+              <TextInput
+                style={{
+                  backgroundColor: isDark ? '#0B111E' : '#F1F5F9',
+                  color: textPrimary,
+                  borderRadius: 10,
+                  paddingHorizontal: 12,
+                  height: 42,
+                  fontFamily: F.medium,
+                }}
+                value={pilotDni}
+                onChangeText={setPilotDni}
+                placeholder="Cédula / DNI"
+                placeholderTextColor={textSecondary}
+              />
+              <TextInput
+                style={{
+                  backgroundColor: isDark ? '#0B111E' : '#F1F5F9',
+                  color: textPrimary,
+                  borderRadius: 10,
+                  paddingHorizontal: 12,
+                  height: 42,
+                  fontFamily: F.medium,
+                }}
+                value={pilotPhone}
+                onChangeText={setPilotPhone}
+                placeholder="Teléfono personal"
+                placeholderTextColor={textSecondary}
+              />
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TextInput
+                  style={{
+                    flex: 1,
+                    backgroundColor: isDark ? '#0B111E' : '#F1F5F9',
+                    color: textPrimary,
+                    borderRadius: 10,
+                    paddingHorizontal: 12,
+                    height: 42,
+                    fontFamily: F.bold,
+                  }}
+                  value={pilotBlood}
+                  onChangeText={setPilotBlood}
+                  placeholder="Tipo sangre (O+)"
+                  placeholderTextColor={textSecondary}
+                />
+                <TextInput
+                  style={{
+                    flex: 1.6,
+                    backgroundColor: isDark ? '#0B111E' : '#F1F5F9',
+                    color: textPrimary,
+                    borderRadius: 10,
+                    paddingHorizontal: 12,
+                    height: 42,
+                    fontFamily: F.medium,
+                  }}
+                  value={pilotLicense}
+                  onChangeText={setPilotLicense}
+                  placeholder="Grado licencia"
+                  placeholderTextColor={textSecondary}
+                />
+              </View>
+              <TextInput
+                style={{
+                  backgroundColor: isDark ? '#0B111E' : '#F1F5F9',
+                  color: textPrimary,
+                  borderRadius: 10,
+                  paddingHorizontal: 12,
+                  height: 42,
+                  fontFamily: F.medium,
+                }}
+                value={pilotSosName}
+                onChangeText={setPilotSosName}
+                placeholder="Contacto emergencia (SOS)"
+                placeholderTextColor={textSecondary}
+              />
+              <TextInput
+                style={{
+                  backgroundColor: isDark ? '#0B111E' : '#F1F5F9',
+                  color: textPrimary,
+                  borderRadius: 10,
+                  paddingHorizontal: 12,
+                  height: 42,
+                  fontFamily: F.medium,
+                }}
+                value={pilotSosPhone}
+                onChangeText={setPilotSosPhone}
+                placeholder="Teléfono emergencia"
+                placeholderTextColor={textSecondary}
+              />
+            </View>
+
+            <View style={styles.confirmBtnRow}>
+              <TouchableOpacity
+                style={[styles.btnCancel, { borderColor: isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.15)' }]}
+                onPress={() => setShowPilotModal(false)}
+              >
+                <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 13 }}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.btnConfirmLogout, { backgroundColor: colors.primary }]}
+                onPress={handleSavePilotInfo}
+              >
+                <Text style={{ fontFamily: F.bold, color: '#FFFFFF', fontSize: 13 }}>Guardar</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <VehicleReportModal
+        visible={Boolean(reportVehicle)}
+        onClose={() => setReportVehicle(null)}
+        vehicle={reportVehicle}
+      />
 
     </SafeAreaView>
   );
