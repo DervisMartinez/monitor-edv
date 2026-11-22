@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Image,
   Platform,
   ScrollView,
   StyleSheet,
@@ -29,6 +30,11 @@ import {
   HorometerRecord,
   PowerOutage,
 } from '../../../domain/entities/Generator';
+import { printStandaloneHtml, resolveAssetAsDataUri } from '../../utils/webPrint';
+import { generateAnalyticsReportHTML } from './analyticsPrintTemplate';
+
+const EDV_LOGO_ASSET = require('../../../../assets/images/EMPRESASDELVALLE-AZUL.png');
+const ANALYTICS_PRINT_IFRAME_ID = 'edv-analytics-print-iframe';
 
 interface AnalyticsDashboardSectionProps {
   generators: Generator[];
@@ -147,6 +153,27 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
   const [plantMetric, setPlantMetric] = useState<PlantCompareMetric>('currentHours');
   const [comparePlantAId, setComparePlantAId] = useState<string>('');
   const [comparePlantBId, setComparePlantBId] = useState<string>('');
+  const logoDataUriRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      resolveAssetAsDataUri(EDV_LOGO_ASSET, ['edv-analytics-logo-prefetch']).then((uri) => {
+        if (!cancelled && uri) {
+          logoDataUriRef.current = uri;
+        }
+      });
+    }, 50);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      if (typeof document !== 'undefined') {
+        const old = document.getElementById(ANALYTICS_PRINT_IFRAME_ID);
+        if (old) old.remove();
+      }
+    };
+  }, []);
 
   const cardBg = isDark ? '#001136' : '#FFFFFF';
   const subSurfaceBg = isDark ? '#0a2558' : '#F4F6FA';
@@ -249,10 +276,49 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
     }
   };
 
-  const handlePrint = () => {
-    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.print === 'function') {
-      window.print();
+  const handlePrint = async () => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+
+    const resolvedLogo =
+      logoDataUriRef.current ||
+      (await resolveAssetAsDataUri(EDV_LOGO_ASSET, ['edv-analytics-logo-prefetch']));
+    if (resolvedLogo) {
+      logoDataUriRef.current = resolvedLogo;
     }
+
+    const periodLabel = PERIOD_OPTIONS.find((p) => p.id === period)?.label || 'Todo el Historial';
+    const companyFilterLabel =
+      companyFilterId === 'all'
+        ? `Todas (${generators.length} plantas)`
+        : analytics.companyOptions.find((c) => c.key === companyFilterId)?.name || 'Empresa';
+    const plantMetricLabel =
+      PLANT_METRIC_OPTIONS.find((m) => m.id === plantMetric)?.label || 'Horómetro Acumulado';
+    const reportCode = `EDV-EST-${Date.now().toString().slice(-5)}`;
+
+    const html = generateAnalyticsReportHTML({
+      analytics,
+      sortedCompanies,
+      sortedPlants,
+      periodLabel,
+      companyFilterLabel,
+      plantMetricLabel,
+      plantMetricAvgFormatted: formatPlantMetricValue(plantMetricAvg, plantMetric),
+      getPlantMetricFormatted: (p) => formatPlantMetricValue(getPlantMetricValue(p, plantMetric), plantMetric),
+      getPlantMetricPct: (p) => {
+        const v = getPlantMetricValue(p, plantMetric);
+        return v > 0 ? Math.max(4, Math.min(100, (v / plantMetricMax) * 100)) : 0;
+      },
+      resolvedPlantA,
+      resolvedPlantB,
+      logoSrc: resolvedLogo,
+      reportCode,
+    });
+
+    printStandaloneHtml({
+      iframeId: ANALYTICS_PRINT_IFRAME_ID,
+      html,
+      documentTitle: `EDV_Estadisticas_${period}_${reportCode}`,
+    });
   };
 
   const { overview } = analytics;
@@ -270,6 +336,15 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
 
   return (
     <View style={{ gap: 20 }}>
+      {Platform.OS === 'web' && (
+        <View
+          id="edv-analytics-logo-prefetch"
+          pointerEvents="none"
+          style={{ position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden' }}
+        >
+          <Image source={EDV_LOGO_ASSET} style={{ width: 1, height: 1 }} resizeMode="contain" />
+        </View>
+      )}
       {/* HEADER BAR & ACTIONS */}
       <View
         style={{
