@@ -6,9 +6,16 @@ ios/
 *.log
 
 # Sensitive credentials & local storage
+.env
+.env.*
 .env.local
 .env*.local
+!.env.example
 DATABASE_URL
+uploads/
+*.db
+*.sqlite
+backups/
 
 # Git & Cache
 .git/

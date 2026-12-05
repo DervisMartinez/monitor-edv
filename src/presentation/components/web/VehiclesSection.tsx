@@ -37,6 +37,7 @@ import {
 } from '../../../constants/vehicleTelemetry';
 import { Company, Department, AppUser } from '../../../domain/entities/Generator';
 import { ImageUploader } from './ImageUploader';
+import { resolveMediaUri } from '../../../services/localMediaService';
 import { VehicleReportModal, computeDocumentStatus } from './VehicleReportModal';
 
 interface VehiclesSectionProps {
@@ -1252,7 +1253,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                       >
                         {veh.customImageUri || veh.imageUrl ? (
                           <Image
-                            source={{ uri: veh.customImageUri || veh.imageUrl }}
+                            source={{ uri: resolveMediaUri(veh.customImageUri || veh.imageUrl) }}
                             style={{ width: '100%', height: '100%', borderRadius: 8 }}
                             resizeMode="cover"
                           />
@@ -1682,7 +1683,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                         activeOpacity={0.85}
                       >
                         <Image
-                          source={{ uri: doc.imageUrl }}
+                          source={{ uri: resolveMediaUri(doc.imageUrl) }}
                           style={{ width: 42, height: 32, borderRadius: 4 }}
                           resizeMode="cover"
                         />
@@ -2457,6 +2458,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                     imageUri={formCustomImg}
                     onImageChange={setFormCustomImg}
                     isDark={isDark}
+                    folder="vehicles"
                   />
                 </View>
 
@@ -2982,6 +2984,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                   imageUri={docImageUri}
                   onImageChange={setDocImageUri}
                   isDark={isDark}
+                  folder="vehicle-docs"
                 />
 
                 <View>
@@ -3185,6 +3188,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                     if (uri) setPhotoCatalogItem(null);
                   }}
                   isDark={isDark}
+                  folder="vehicles"
                 />
 
                 <View style={{ borderTopWidth: 1, borderTopColor: borderCol, paddingTop: 14 }}>
@@ -3505,7 +3509,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
 
             {previewDocImage?.imageUrl ? (
               <Image
-                source={{ uri: previewDocImage.imageUrl }}
+                source={{ uri: resolveMediaUri(previewDocImage.imageUrl) }}
                 style={{ width: '100%', height: 420, borderRadius: 10 }}
                 resizeMode="contain"
               />

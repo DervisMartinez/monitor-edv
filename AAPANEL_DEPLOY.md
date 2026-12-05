@@ -70,3 +70,22 @@ nano .env
 ```
 
 Configura tus credenciales de Supabase en `.env` antes de compilar o iniciar el servidor.
+
+---
+
+## 🔋 Despliegue actualizado (Inversores Must, Baterías 200Ah, Ciclos y `/uploads` local)
+
+Cuando despliegues esta actualización desde Git en tu VPS:
+
+1. **Actualizar código, dependencias y tablas en Supabase**:
+   ```bash
+   git pull origin main
+   npm install
+   npm run db:inverters
+   npm run build
+   ```
+2. **Usar `server.js` (Método 2) para habilitar `/api/uploads` y `/uploads/*`**:
+   - Las fotografías de carga de baterías LP1600 y equipos se almacenan en `UPLOAD_DIR` (`./uploads`) dentro del servidor en lugar de Supabase Storage, y el manual `Must-LP1600-LiFePO4-Manual.pdf` se sirve automáticamente desde `uploads/manuals/` o `assets/documentation/MUST/`.
+   - Si usas **Nginx Proxy** delante de `server.js:8081`, agrega `client_max_body_size 20M;` en la configuración del sitio para permitir el envío de fotografías en alta resolución.
+3. **Respaldar periódicamente la carpeta `./uploads/`**:
+   - `./uploads/` está excluida de Git en `.gitignore` para no saturar el repositorio con archivos binarios.

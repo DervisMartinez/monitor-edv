@@ -15,6 +15,7 @@ interface AppConfig {
   FORMSUBMIT_URL: string;
   FORMSUBMIT_TOKEN: string;
   IP_LOOKUP_URL: string;
+  MEDIA_UPLOAD_URL: string;
   IS_PRODUCTION: boolean;
 }
 
@@ -33,6 +34,7 @@ export const ENV: AppConfig = {
   FORMSUBMIT_URL: getEnvVar('EXPO_PUBLIC_FORMSUBMIT_URL', 'https://formsubmit.co/ajax'),
   FORMSUBMIT_TOKEN: getEnvVar('EXPO_PUBLIC_FORMSUBMIT_TOKEN', ''),
   IP_LOOKUP_URL: getEnvVar('EXPO_PUBLIC_IP_LOOKUP_URL', 'https://api.ipify.org?format=json'),
+  MEDIA_UPLOAD_URL: getEnvVar('EXPO_PUBLIC_MEDIA_UPLOAD_URL', ''),
   IS_PRODUCTION: process.env.NODE_ENV === 'production',
 };
 

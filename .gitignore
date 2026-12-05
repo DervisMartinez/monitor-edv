@@ -9,6 +9,10 @@ dist/
 web-build/
 expo-env.d.ts
 
+# Uploaded media stored on server predefined path
+uploads/*
+!uploads/.gitkeep
+
 # Native
 .kotlin/
 *.orig.*
@@ -46,6 +50,25 @@ credentials.json
 .claude/
 .vscode/
 fix*.js
+
+# security, secrets, keys, local DBs, backups & logs
+*.log
+logs/
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.sql.bak
+*.bak
+backups/
+*service-account*.json
+*firebase-adminsdk*.json
+*.token
+cookies.txt
+.vercel/
+.expo-verify-android/
+tmp/
+temp/
 
 # typescript
 *.tsbuildinfo

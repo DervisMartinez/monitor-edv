@@ -19,6 +19,15 @@ import {
   VehicleComponentType,
   VehicleDocument
 } from '../../domain/entities/Vehicle';
+import {
+  InverterSystem,
+  InverterOperationalStatus,
+  InverterSystemVoltage,
+  BatteryPercentageReport,
+  BatteryChargeMode,
+  BatteryModuleReading,
+} from '../../domain/entities/InverterBattery';
+import { CHARGE_MODE_META } from '../../constants/inverterBattery';
 import { GENERATOR_CATALOG } from '../../data/catalog';
 import { MOTO_CATALOG, CAR_CATALOG, ALL_VEHICLE_CATALOG } from '../../data/vehicleCatalog';
 import { supabase } from '../../data/supabaseClient';
@@ -618,6 +627,18 @@ export interface GeneratorContextType {
   saveVehicleDocument: (doc: VehicleDocument) => Promise<void>;
   updateVehicleDocument: (id: string, updates: Partial<VehicleDocument>) => Promise<void>;
   deleteVehicleDocument: (id: string) => Promise<void>;
+
+  // Inverters & Must LP1600 LiFePO4 Battery Reports (Web Panel)
+  inverters: InverterSystem[];
+  batteryReports: BatteryPercentageReport[];
+  saveInverter: (inverter: InverterSystem) => Promise<void>;
+  updateInverter: (id: string, updates: Partial<InverterSystem>) => Promise<void>;
+  deleteInverter: (id: string) => Promise<{ success: boolean; error?: string }>;
+  addBatteryReport: (
+    report: Omit<BatteryPercentageReport, 'id' | 'createdAt'>
+  ) => Promise<BatteryPercentageReport>;
+  updateBatteryReport: (id: string, updates: Partial<BatteryPercentageReport>) => Promise<void>;
+  deleteBatteryReport: (id: string) => Promise<void>;
 }
 
 const GeneratorContext = createContext<GeneratorContextType | undefined>(undefined);
@@ -636,6 +657,8 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
   const [vehicleServices, setVehicleServices] = useState<VehicleServiceRecord[]>([]);
   const [vehicleOdometerLogs, setVehicleOdometerLogs] = useState<VehicleOdometerRecord[]>([]);
   const [vehicleDocuments, setVehicleDocuments] = useState<VehicleDocument[]>([]);
+  const [inverters, setInverters] = useState<InverterSystem[]>([]);
+  const [batteryReports, setBatteryReports] = useState<BatteryPercentageReport[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isAddingMoto, setIsAddingMoto] = useState(false);
   const [sessionUser, setSessionUser] = useState<any>(null);
@@ -787,7 +810,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         }
 
         // 2. Load cached local storage
-        const [savedGens, savedLogs, savedOutages, savedServices, savedUsers, savedActiveId, savedActiveVehId, savedCompanies, savedDepts, savedVehicles, savedVehServices, savedVehOdometers, savedVehDocs] = await Promise.all([
+        const [savedGens, savedLogs, savedOutages, savedServices, savedUsers, savedActiveId, savedActiveVehId, savedCompanies, savedDepts, savedVehicles, savedVehServices, savedVehOdometers, savedVehDocs, savedInverters, savedBatteryReports] = await Promise.all([
           AsyncStorage.getItem('@generators_fleet'),
           AsyncStorage.getItem('@horometer_logs'),
           AsyncStorage.getItem('@power_outages'),
@@ -801,6 +824,8 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           AsyncStorage.getItem('@edv_vehicle_services'),
           AsyncStorage.getItem('@edv_vehicle_odometers'),
           AsyncStorage.getItem('@edv_vehicle_documents'),
+          AsyncStorage.getItem('@edv_inverters'),
+          AsyncStorage.getItem('@edv_battery_reports'),
         ]);
 
         if (savedGens) {
@@ -916,6 +941,20 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           } catch {}
         }
 
+        if (savedInverters) {
+          try {
+            const parsed = JSON.parse(savedInverters);
+            if (Array.isArray(parsed)) setInverters(parsed);
+          } catch {}
+        }
+
+        if (savedBatteryReports) {
+          try {
+            const parsed = JSON.parse(savedBatteryReports);
+            if (Array.isArray(parsed)) setBatteryReports(parsed);
+          } catch {}
+        }
+
         if (savedActiveId) {
           setActiveGeneratorId(savedActiveId);
         }
@@ -970,6 +1009,8 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_services' }, () => scheduleSync(250))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_odometer_logs' }, () => scheduleSync(250))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_documents' }, () => scheduleSync(250))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'inverter_systems' }, () => scheduleSync(250))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'battery_percentage_reports' }, () => scheduleSync(250))
       .subscribe();
 
     const pollInterval = setInterval(() => {
@@ -1061,6 +1102,8 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         vServsRes,
         vOdosRes,
         vDocsRes,
+        invsRes,
+        batReportsRes,
       ] = await Promise.all([
         supabase.from('generators').select('*').order('created_at', { ascending: true }),
         supabase.from('horometer_logs').select('*').order('date', { ascending: false }),
@@ -1073,6 +1116,8 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         supabase.from('vehicle_services').select('*').order('date', { ascending: false }),
         supabase.from('vehicle_odometer_logs').select('*').order('created_at', { ascending: false }),
         supabase.from('vehicle_documents').select('*').order('created_at', { ascending: false }),
+        supabase.from('inverter_systems').select('*').order('created_at', { ascending: true }),
+        supabase.from('battery_percentage_reports').select('*').order('reported_at', { ascending: false }),
       ]);
 
       const { data: cloudGens, error: gensErr } = gensRes;
@@ -1341,6 +1386,81 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           createdAt: vd.created_at,
         }));
         commitIfChanged('vehicleDocuments', '@edv_vehicle_documents', mappedVDocs, setVehicleDocuments);
+      }
+
+      if (!invsRes.error && Array.isArray(invsRes.data)) {
+        const mappedInvs: InverterSystem[] = invsRes.data.map(ci => ({
+          id: ci.id,
+          name: ci.name,
+          brand: ci.brand || 'MUST',
+          inverterModel: ci.inverter_model,
+          inverterCapacityKw: Number(ci.inverter_capacity_kw) || 5.5,
+          serialNumber: ci.serial_number || undefined,
+          batteryBrand: ci.battery_brand || 'MUST',
+          batteryModel: ci.battery_model || 'LP1600 LiFePO4 (LP16-48200 · 51.2V 200Ah)',
+          systemVoltage: Number(ci.system_voltage) === 24 ? 24 : 48,
+          nominalVoltageV: Number(ci.nominal_voltage_v) || (Number(ci.system_voltage) === 24 ? 25.6 : 51.2),
+          batteryCount: Number(ci.battery_count) || 1,
+          unitCapacityAh: Number(ci.unit_capacity_ah) || 200,
+          totalCapacityKwh: Number(ci.total_capacity_kwh) || 10.24,
+          lowBatteryThresholdPct: Number(ci.low_battery_threshold_pct) || 25,
+          criticalBatteryThresholdPct: Number(ci.critical_battery_threshold_pct) || 15,
+          ratedCycleLife: ci.rated_cycle_life !== null && ci.rated_cycle_life !== undefined ? Number(ci.rated_cycle_life) : 6000,
+          status: (ci.status || 'online') as InverterOperationalStatus,
+          currentSocPct: ci.current_soc_pct !== null && ci.current_soc_pct !== undefined ? Number(ci.current_soc_pct) : 100,
+          currentVoltageV: ci.current_voltage_v !== null && ci.current_voltage_v !== undefined ? Number(ci.current_voltage_v) : undefined,
+          currentCycles: ci.current_cycles !== null && ci.current_cycles !== undefined ? Number(ci.current_cycles) : undefined,
+          lastReportAt: ci.last_report_at || undefined,
+          companyId: ci.company_id || undefined,
+          companyName: ci.company_name || undefined,
+          departmentId: ci.department_id || undefined,
+          departmentName: ci.department_name || undefined,
+          location: ci.location || undefined,
+          customImageUri: ci.custom_image_uri || undefined,
+          notes: ci.notes || undefined,
+          createdAt: ci.created_at,
+        }));
+        commitIfChanged('inverters', '@edv_inverters', mappedInvs, setInverters);
+      }
+
+      if (!batReportsRes.error && Array.isArray(batReportsRes.data)) {
+        const mappedReports: BatteryPercentageReport[] = batReportsRes.data.map(br => {
+          let parsedModules: BatteryModuleReading[] | undefined;
+          if (Array.isArray(br.module_readings)) {
+            parsedModules = br.module_readings;
+          } else if (typeof br.module_readings === 'string') {
+            try {
+              const arr = JSON.parse(br.module_readings);
+              if (Array.isArray(arr)) parsedModules = arr;
+            } catch {}
+          }
+          return {
+            id: br.id,
+            inverterId: br.inverter_id,
+            inverterName: br.inverter_name || undefined,
+            companyId: br.company_id || undefined,
+            companyName: br.company_name || undefined,
+            departmentId: br.department_id || undefined,
+            departmentName: br.department_name || undefined,
+            reportDate: br.report_date,
+            reportedAt: br.reported_at,
+            socPct: Number(br.soc_pct) || 0,
+            cyclesCount: br.cycles_count !== null && br.cycles_count !== undefined ? Number(br.cycles_count) : undefined,
+            voltageV: br.voltage_v !== null && br.voltage_v !== undefined ? Number(br.voltage_v) : undefined,
+            chargeMode: (br.charge_mode || 'float_standby') as BatteryChargeMode,
+            loadPct: br.load_pct !== null && br.load_pct !== undefined ? Number(br.load_pct) : undefined,
+            powerWatts: br.power_watts !== null && br.power_watts !== undefined ? Number(br.power_watts) : undefined,
+            temperatureC: br.temperature_c !== null && br.temperature_c !== undefined ? Number(br.temperature_c) : undefined,
+            moduleReadings: parsedModules && parsedModules.length > 0 ? parsedModules : undefined,
+            evidenceImageUrl: br.evidence_image_url || undefined,
+            reportedByUserId: br.reported_by_user_id || undefined,
+            reportedByName: br.reported_by_name || undefined,
+            reportedByEmail: br.reported_by_email || undefined,
+            notes: br.notes || undefined,
+            createdAt: br.created_at,
+          };
+        });
+        commitIfChanged('batteryReports', '@edv_battery_reports', mappedReports, setBatteryReports);
       }
     } catch (err) {
       console.warn('Supabase real-data sync error:', err);
@@ -2611,6 +2731,267 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     return { success: true, delta };
   };
 
+  // =========================================================================
+  // 8. INVERSORES MUST & BATERÍAS RECARGABLES LiFePO4 LP1600 (PANEL WEB)
+  // =========================================================================
+  const persistInverters = async (newList: InverterSystem[]) => {
+    setInverters(newList);
+    try {
+      await AsyncStorage.setItem('@edv_inverters', JSON.stringify(newList));
+    } catch {}
+  };
+
+  const persistBatteryReports = async (newList: BatteryPercentageReport[]) => {
+    setBatteryReports(newList);
+    try {
+      await AsyncStorage.setItem('@edv_battery_reports', JSON.stringify(newList));
+    } catch {}
+  };
+
+  const saveInverter = async (inverter: InverterSystem) => {
+    const exists = inverters.some(i => i.id === inverter.id);
+    const updated = exists
+      ? inverters.map(i => (i.id === inverter.id ? inverter : i))
+      : [...inverters, inverter];
+    await persistInverters(updated);
+
+    try {
+      await supabase.from('inverter_systems').upsert([
+        {
+          id: inverter.id,
+          name: inverter.name,
+          brand: inverter.brand || 'MUST',
+          inverter_model: inverter.inverterModel,
+          inverter_capacity_kw: Number(inverter.inverterCapacityKw) || 5.5,
+          serial_number: inverter.serialNumber || null,
+          battery_brand: inverter.batteryBrand || 'MUST',
+          battery_model: inverter.batteryModel,
+          system_voltage: Number(inverter.systemVoltage) === 24 ? 24 : 48,
+          nominal_voltage_v: Number(inverter.nominalVoltageV) || 51.2,
+          battery_count: Number(inverter.batteryCount) || 1,
+          unit_capacity_ah: Number(inverter.unitCapacityAh) || 200,
+          total_capacity_kwh: Number(inverter.totalCapacityKwh) || 10.24,
+          low_battery_threshold_pct: Number(inverter.lowBatteryThresholdPct) || 25,
+          critical_battery_threshold_pct: Number(inverter.criticalBatteryThresholdPct) || 15,
+          rated_cycle_life: Number(inverter.ratedCycleLife) || 6000,
+          status: inverter.status || 'online',
+          current_soc_pct: Number(inverter.currentSocPct) ?? 100,
+          current_voltage_v: inverter.currentVoltageV !== undefined ? Number(inverter.currentVoltageV) : null,
+          current_cycles: inverter.currentCycles !== undefined ? Number(inverter.currentCycles) : null,
+          last_report_at: inverter.lastReportAt || null,
+          company_id: inverter.companyId || null,
+          company_name: inverter.companyName || null,
+          department_id: inverter.departmentId || null,
+          department_name: inverter.departmentName || null,
+          location: inverter.location || null,
+          custom_image_uri: inverter.customImageUri || null,
+          notes: inverter.notes || null,
+        },
+      ]);
+    } catch (err) {
+      console.warn('Error saving inverter_system in Supabase:', err);
+    }
+  };
+
+  const updateInverter = async (id: string, updates: Partial<InverterSystem>) => {
+    const updated = inverters.map(i => (i.id === id ? { ...i, ...updates } : i));
+    await persistInverters(updated);
+
+    try {
+      const dbUpdates: any = {};
+      if (updates.name !== undefined) dbUpdates.name = updates.name;
+      if (updates.brand !== undefined) dbUpdates.brand = updates.brand;
+      if (updates.inverterModel !== undefined) dbUpdates.inverter_model = updates.inverterModel;
+      if (updates.inverterCapacityKw !== undefined) dbUpdates.inverter_capacity_kw = Number(updates.inverterCapacityKw);
+      if (updates.serialNumber !== undefined) dbUpdates.serial_number = updates.serialNumber || null;
+      if (updates.batteryBrand !== undefined) dbUpdates.battery_brand = updates.batteryBrand;
+      if (updates.batteryModel !== undefined) dbUpdates.battery_model = updates.batteryModel;
+      if (updates.systemVoltage !== undefined) dbUpdates.system_voltage = Number(updates.systemVoltage);
+      if (updates.nominalVoltageV !== undefined) dbUpdates.nominal_voltage_v = Number(updates.nominalVoltageV);
+      if (updates.batteryCount !== undefined) dbUpdates.battery_count = Number(updates.batteryCount);
+      if (updates.unitCapacityAh !== undefined) dbUpdates.unit_capacity_ah = Number(updates.unitCapacityAh);
+      if (updates.totalCapacityKwh !== undefined) dbUpdates.total_capacity_kwh = Number(updates.totalCapacityKwh);
+      if (updates.lowBatteryThresholdPct !== undefined) dbUpdates.low_battery_threshold_pct = Number(updates.lowBatteryThresholdPct);
+      if (updates.criticalBatteryThresholdPct !== undefined) dbUpdates.critical_battery_threshold_pct = Number(updates.criticalBatteryThresholdPct);
+      if (updates.ratedCycleLife !== undefined) dbUpdates.rated_cycle_life = Number(updates.ratedCycleLife);
+      if (updates.status !== undefined) dbUpdates.status = updates.status;
+      if (updates.currentSocPct !== undefined) dbUpdates.current_soc_pct = Number(updates.currentSocPct);
+      if (updates.currentVoltageV !== undefined) dbUpdates.current_voltage_v = updates.currentVoltageV ?? null;
+      if (updates.currentCycles !== undefined) dbUpdates.current_cycles = updates.currentCycles ?? null;
+      if (updates.lastReportAt !== undefined) dbUpdates.last_report_at = updates.lastReportAt || null;
+      if (updates.companyId !== undefined) dbUpdates.company_id = updates.companyId || null;
+      if (updates.companyName !== undefined) dbUpdates.company_name = updates.companyName || null;
+      if (updates.departmentId !== undefined) dbUpdates.department_id = updates.departmentId || null;
+      if (updates.departmentName !== undefined) dbUpdates.department_name = updates.departmentName || null;
+      if (updates.location !== undefined) dbUpdates.location = updates.location || null;
+      if (updates.customImageUri !== undefined) dbUpdates.custom_image_uri = updates.customImageUri || null;
+      if (updates.notes !== undefined) dbUpdates.notes = updates.notes || null;
+
+      if (Object.keys(dbUpdates).length > 0) {
+        await supabase.from('inverter_systems').update(dbUpdates).eq('id', id);
+      }
+    } catch (err) {
+      console.warn('Error updating inverter_system in Supabase:', err);
+    }
+  };
+
+  const deleteInverter = async (id: string): Promise<{ success: boolean; error?: string }> => {
+    const updatedInvs = inverters.filter(i => i.id !== id);
+    await persistInverters(updatedInvs);
+    const updatedReps = batteryReports.filter(r => r.inverterId !== id);
+    await persistBatteryReports(updatedReps);
+
+    try {
+      await supabase.from('battery_percentage_reports').delete().eq('inverter_id', id);
+      await supabase.from('inverter_systems').delete().eq('id', id);
+    } catch (err: any) {
+      console.warn('Error deleting inverter_system in Supabase:', err);
+      return { success: true, error: err?.message };
+    }
+    return { success: true };
+  };
+
+  const syncInverterSnapshotFromReports = async (inverterId: string, reportsList: BatteryPercentageReport[]) => {
+    const matching = reportsList
+      .filter(r => r.inverterId === inverterId)
+      .sort((a, b) => new Date(b.reportedAt).getTime() - new Date(a.reportedAt).getTime());
+
+    const latest = matching[0];
+    if (!latest) {
+      await updateInverter(inverterId, {
+        lastReportAt: undefined,
+        currentVoltageV: undefined,
+        currentCycles: undefined,
+      });
+      return;
+    }
+
+    const latestWithCycles = matching.find(r => r.cyclesCount !== undefined);
+    const mappedStatus = CHARGE_MODE_META[latest.chargeMode]?.inverterStatus || 'online';
+    await updateInverter(inverterId, {
+      currentSocPct: Number(latest.socPct),
+      currentVoltageV: latest.voltageV,
+      currentCycles: latestWithCycles?.cyclesCount,
+      lastReportAt: latest.reportedAt,
+      status: mappedStatus,
+    });
+  };
+
+  const addBatteryReport = async (
+    reportData: Omit<BatteryPercentageReport, 'id' | 'createdAt'>
+  ): Promise<BatteryPercentageReport> => {
+    const nowIso = new Date().toISOString();
+    const targetInv = inverters.find(i => i.id === reportData.inverterId);
+    const clampedSoc = Math.max(0, Math.min(100, Math.round(Number(reportData.socPct) * 10) / 10));
+
+    const newReport: BatteryPercentageReport = {
+      ...reportData,
+      id: `batrep-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      inverterName: reportData.inverterName || targetInv?.name,
+      companyId: reportData.companyId || targetInv?.companyId,
+      companyName: reportData.companyName || targetInv?.companyName,
+      departmentId: reportData.departmentId || targetInv?.departmentId,
+      departmentName: reportData.departmentName || targetInv?.departmentName,
+      socPct: clampedSoc,
+      reportedByUserId: reportData.reportedByUserId || currentUser.id,
+      reportedByName: reportData.reportedByName || currentUser.fullName,
+      reportedByEmail: reportData.reportedByEmail || currentUser.email,
+      createdAt: nowIso,
+    };
+
+    const updatedReports = [newReport, ...batteryReports].sort(
+      (a, b) => new Date(b.reportedAt).getTime() - new Date(a.reportedAt).getTime()
+    );
+    await persistBatteryReports(updatedReports);
+    await syncInverterSnapshotFromReports(newReport.inverterId, updatedReports);
+
+    try {
+      await supabase.from('battery_percentage_reports').insert([
+        {
+          id: newReport.id,
+          inverter_id: newReport.inverterId,
+          inverter_name: newReport.inverterName || null,
+          company_id: newReport.companyId || null,
+          company_name: newReport.companyName || null,
+          department_id: newReport.departmentId || null,
+          department_name: newReport.departmentName || null,
+          report_date: newReport.reportDate,
+          reported_at: newReport.reportedAt,
+          soc_pct: newReport.socPct,
+          cycles_count: newReport.cyclesCount !== undefined ? Number(newReport.cyclesCount) : null,
+          voltage_v: newReport.voltageV !== undefined ? Number(newReport.voltageV) : null,
+          charge_mode: newReport.chargeMode,
+          load_pct: newReport.loadPct !== undefined ? Number(newReport.loadPct) : null,
+          power_watts: newReport.powerWatts !== undefined ? Number(newReport.powerWatts) : null,
+          temperature_c: newReport.temperatureC !== undefined ? Number(newReport.temperatureC) : null,
+          module_readings: newReport.moduleReadings || [],
+          evidence_image_url: newReport.evidenceImageUrl || null,
+          reported_by_user_id: newReport.reportedByUserId || null,
+          reported_by_name: newReport.reportedByName || null,
+          reported_by_email: newReport.reportedByEmail || null,
+          notes: newReport.notes || null,
+        },
+      ]);
+    } catch (err) {
+      console.warn('Error inserting battery_percentage_report in Supabase:', err);
+    }
+
+    return newReport;
+  };
+
+  const updateBatteryReport = async (id: string, updates: Partial<BatteryPercentageReport>) => {
+    const existing = batteryReports.find(r => r.id === id);
+    const updatedReports = batteryReports
+      .map(r => (r.id === id ? { ...r, ...updates } : r))
+      .sort((a, b) => new Date(b.reportedAt).getTime() - new Date(a.reportedAt).getTime());
+    await persistBatteryReports(updatedReports);
+
+    const targetInverterId = updates.inverterId || existing?.inverterId;
+    if (targetInverterId) {
+      await syncInverterSnapshotFromReports(targetInverterId, updatedReports);
+    }
+
+    try {
+      const dbUpdates: any = {};
+      if (updates.inverterId !== undefined) dbUpdates.inverter_id = updates.inverterId;
+      if (updates.inverterName !== undefined) dbUpdates.inverter_name = updates.inverterName || null;
+      if (updates.reportDate !== undefined) dbUpdates.report_date = updates.reportDate;
+      if (updates.reportedAt !== undefined) dbUpdates.reported_at = updates.reportedAt;
+      if (updates.socPct !== undefined) dbUpdates.soc_pct = Number(updates.socPct);
+      if (updates.cyclesCount !== undefined) dbUpdates.cycles_count = updates.cyclesCount ?? null;
+      if (updates.voltageV !== undefined) dbUpdates.voltage_v = updates.voltageV ?? null;
+      if (updates.chargeMode !== undefined) dbUpdates.charge_mode = updates.chargeMode;
+      if (updates.loadPct !== undefined) dbUpdates.load_pct = updates.loadPct ?? null;
+      if (updates.powerWatts !== undefined) dbUpdates.power_watts = updates.powerWatts ?? null;
+      if (updates.temperatureC !== undefined) dbUpdates.temperature_c = updates.temperatureC ?? null;
+      if (updates.moduleReadings !== undefined) dbUpdates.module_readings = updates.moduleReadings || [];
+      if (updates.evidenceImageUrl !== undefined) dbUpdates.evidence_image_url = updates.evidenceImageUrl || null;
+      if (updates.notes !== undefined) dbUpdates.notes = updates.notes || null;
+
+      if (Object.keys(dbUpdates).length > 0) {
+        await supabase.from('battery_percentage_reports').update(dbUpdates).eq('id', id);
+      }
+    } catch (err) {
+      console.warn('Error updating battery_percentage_report in Supabase:', err);
+    }
+  };
+
+  const deleteBatteryReport = async (id: string) => {
+    const existing = batteryReports.find(r => r.id === id);
+    const updatedReports = batteryReports.filter(r => r.id !== id);
+    await persistBatteryReports(updatedReports);
+
+    if (existing?.inverterId) {
+      await syncInverterSnapshotFromReports(existing.inverterId, updatedReports);
+    }
+
+    try {
+      await supabase.from('battery_percentage_reports').delete().eq('id', id);
+    } catch (err) {
+      console.warn('Error deleting battery_percentage_report in Supabase:', err);
+    }
+  };
+
   const logout = async () => {
     try {
       await supabase.auth.signOut();
@@ -2711,6 +3092,16 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         saveVehicleDocument,
         updateVehicleDocument,
         deleteVehicleDocument,
+
+        // Inversores Must & Baterías LP1600 LiFePO4 (Panel Web)
+        inverters,
+        batteryReports,
+        saveInverter,
+        updateInverter,
+        deleteInverter,
+        addBatteryReport,
+        updateBatteryReport,
+        deleteBatteryReport,
       }}
     >
       {children}

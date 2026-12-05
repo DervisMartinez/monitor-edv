@@ -26,6 +26,7 @@ import {
 } from '../../../constants/vehicleTelemetry';
 import { getVehicleSpecs } from '../../../data/specs';
 import { CAR_CATALOG, MOTO_CATALOG } from '../../../data/vehicleCatalog';
+import { resolveMediaUri } from '../../../services/localMediaService';
 
 interface VehicleReportModalProps {
   visible: boolean;
@@ -895,7 +896,7 @@ export const VehicleReportModal: React.FC<VehicleReportModalProps> = ({
                   <View style={styles.vehThumbBox}>
                     {vehicle.customImageUri || vehicle.imageUrl ? (
                       <Image
-                        source={{ uri: vehicle.customImageUri || vehicle.imageUrl }}
+                        source={{ uri: resolveMediaUri(vehicle.customImageUri || vehicle.imageUrl) }}
                         style={{ width: '100%', height: '100%', borderRadius: 8 }}
                         resizeMode="cover"
                       />

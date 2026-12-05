@@ -243,3 +243,75 @@ ON CONFLICT (email) DO NOTHING;
 
 -- NOTA: Las lecturas de horómetro, bitácora de cortes eléctricos y servicios técnicos
 -- se registrarán con datos reales generados en vivo por los operadores y administradores.
+
+-- =============================================================================
+-- MÓDULO DE INVERSORES MUST & BATERÍAS RECARGABLES LiFePO4 LP1600
+-- =============================================================================
+
+CREATE TABLE IF NOT EXISTS public.inverter_systems (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    brand TEXT NOT NULL DEFAULT 'MUST',
+    inverter_model TEXT NOT NULL,
+    inverter_capacity_kw NUMERIC NOT NULL DEFAULT 5.5,
+    serial_number TEXT,
+    battery_brand TEXT NOT NULL DEFAULT 'MUST',
+    battery_model TEXT NOT NULL DEFAULT 'LP1600 LiFePO4 (LP16-48200 · 51.2V 200Ah)',
+    system_voltage INTEGER NOT NULL DEFAULT 48,
+    nominal_voltage_v NUMERIC NOT NULL DEFAULT 51.2,
+    battery_count INTEGER NOT NULL DEFAULT 1,
+    unit_capacity_ah NUMERIC NOT NULL DEFAULT 200,
+    total_capacity_kwh NUMERIC NOT NULL DEFAULT 10.24,
+    low_battery_threshold_pct NUMERIC NOT NULL DEFAULT 25,
+    critical_battery_threshold_pct NUMERIC NOT NULL DEFAULT 15,
+    rated_cycle_life INTEGER NOT NULL DEFAULT 6000,
+    status TEXT NOT NULL DEFAULT 'online',
+    current_soc_pct NUMERIC NOT NULL DEFAULT 100,
+    current_voltage_v NUMERIC,
+    current_cycles INTEGER,
+    last_report_at TIMESTAMPTZ,
+    company_id TEXT,
+    company_name TEXT,
+    department_id TEXT,
+    department_name TEXT,
+    location TEXT,
+    custom_image_uri TEXT,
+    notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.battery_percentage_reports (
+    id TEXT PRIMARY KEY,
+    inverter_id TEXT NOT NULL REFERENCES public.inverter_systems(id) ON DELETE CASCADE,
+    inverter_name TEXT,
+    company_id TEXT,
+    company_name TEXT,
+    department_id TEXT,
+    department_name TEXT,
+    report_date TEXT NOT NULL,
+    reported_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    soc_pct NUMERIC NOT NULL,
+    cycles_count INTEGER,
+    voltage_v NUMERIC,
+    charge_mode TEXT NOT NULL DEFAULT 'float_standby',
+    load_pct NUMERIC,
+    power_watts NUMERIC,
+    temperature_c NUMERIC,
+    module_readings JSONB DEFAULT '[]'::jsonb,
+    evidence_image_url TEXT,
+    reported_by_user_id TEXT,
+    reported_by_name TEXT,
+    reported_by_email TEXT,
+    notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.inverter_systems ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.battery_percentage_reports ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Permitir todo inverter_systems" ON public.inverter_systems FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Permitir todo battery_percentage_reports" ON public.battery_percentage_reports FOR ALL USING (true) WITH CHECK (true);
+
+CREATE INDEX IF NOT EXISTS idx_inverter_systems_company ON public.inverter_systems(company_id);
+CREATE INDEX IF NOT EXISTS idx_battery_reports_inverter_date ON public.battery_percentage_reports(inverter_id, reported_at DESC);
+CREATE INDEX IF NOT EXISTS idx_battery_reports_date ON public.battery_percentage_reports(report_date DESC);

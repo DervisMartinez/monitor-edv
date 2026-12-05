@@ -1,15 +1,22 @@
-import React, { useRef } from 'react';
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
-  TouchableOpacity, 
-  Image, 
-  TextInput, 
-  Platform 
+import React, { useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Platform,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import {
+  MediaFolder,
+  isStoredLocalPath,
+  resolveMediaUri,
+  uploadImageToPredefinedPath,
+} from '../../../services/localMediaService';
 
 interface ImageUploaderProps {
   label: string;
@@ -17,6 +24,10 @@ interface ImageUploaderProps {
   onImageChange: (uri: string) => void;
   presetImages?: { label: string; uri: string }[];
   isDark?: boolean;
+  folder?: MediaFolder;
+  compressOnWeb?: boolean;
+  uploadButtonLabel?: string;
+  emptyLabel?: string;
 }
 
 export const ImageUploader: React.FC<ImageUploaderProps> = ({
@@ -25,8 +36,13 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
   onImageChange,
   presetImages = [],
   isDark = false,
+  folder = 'general',
+  compressOnWeb = true,
+  uploadButtonLabel,
+  emptyLabel,
 }) => {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const F = {
     bold: 'Montserrat_700Bold',
@@ -35,7 +51,28 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
     regular: 'Montserrat_400Regular',
   };
 
+  const handleUploadDataUrl = async (rawDataUrl: string, fileName?: string) => {
+    setIsUploading(true);
+    setUploadError(null);
+    try {
+      const saved = await uploadImageToPredefinedPath(rawDataUrl, {
+        folder,
+        fileName,
+        compressOnWeb,
+      });
+      onImageChange(saved.relativePath);
+    } catch (err: any) {
+      setUploadError(
+        err?.message ||
+          'No se pudo guardar la imagen en la ruta local /uploads. Verifica que el servidor de medios esté activo.'
+      );
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
   const handlePickLocalImage = async () => {
+    setUploadError(null);
     if (Platform.OS === 'web') {
       if (typeof document !== 'undefined') {
         const input = document.createElement('input');
@@ -45,10 +82,10 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
           const file = e.target?.files?.[0];
           if (file) {
             const reader = new FileReader();
-            reader.onload = (event) => {
+            reader.onload = async (event) => {
               const result = event.target?.result as string;
               if (result) {
-                onImageChange(result);
+                await handleUploadDataUrl(result, file.name);
               }
             };
             reader.readAsDataURL(file);
@@ -69,12 +106,16 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
           });
           if (!result.canceled && result.assets && result.assets[0]) {
             const asset = result.assets[0];
-            const uri = asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : asset.uri;
-            onImageChange(uri);
+            if (asset.base64) {
+              const mime = asset.mimeType || 'image/jpeg';
+              await handleUploadDataUrl(`data:${mime};base64,${asset.base64}`, asset.fileName || undefined);
+            } else {
+              onImageChange(asset.uri);
+            }
           }
         }
-      } catch (err) {
-        console.warn('ImagePicker error:', err);
+      } catch (err: any) {
+        setUploadError(err?.message || 'Error seleccionando imagen.');
       }
     }
   };
@@ -83,6 +124,7 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
   const borderCol = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.1)';
   const textColor = isDark ? '#FFFFFF' : '#001136';
   const subtextColor = isDark ? '#bdd2fe' : '#4b5f84';
+  const displayUri = resolveMediaUri(imageUri);
 
   return (
     <View style={styles.container}>
@@ -91,17 +133,27 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
       </Text>
 
       {/* Main Preview Box & Actions */}
-      <View style={[styles.uploadBox, { backgroundColor: cardBg, borderColor: borderCol }]}>
-        {imageUri ? (
+      <View style={[styles.uploadBox, { backgroundColor: cardBg, borderColor: uploadError ? '#EF4444' : borderCol }]}>
+        {isUploading ? (
+          <View style={styles.placeholderContainer}>
+            <ActivityIndicator size="small" color={isDark ? '#38BDF8' : '#1F2E54'} />
+            <Text style={{ fontFamily: F.semibold, color: subtextColor, fontSize: 10, marginTop: 4, textAlign: 'center' }}>
+              Guardando...
+            </Text>
+          </View>
+        ) : displayUri ? (
           <View style={styles.previewContainer}>
-            <Image 
-              source={{ uri: imageUri }} 
-              style={styles.previewImage} 
-              resizeMode="cover" 
+            <Image
+              source={{ uri: displayUri }}
+              style={styles.previewImage}
+              resizeMode="cover"
             />
-            <TouchableOpacity 
-              style={styles.removeBtn} 
-              onPress={() => onImageChange('')}
+            <TouchableOpacity
+              style={styles.removeBtn}
+              onPress={() => {
+                setUploadError(null);
+                onImageChange('');
+              }}
               activeOpacity={0.8}
             >
               <MaterialIcons name="close" size={16} color="#FFFFFF" />
@@ -110,43 +162,69 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
         ) : (
           <View style={styles.placeholderContainer}>
             <MaterialIcons name="add-photo-alternate" size={32} color={subtextColor} />
-            <Text style={{ fontFamily: F.medium, color: subtextColor, fontSize: 12, marginTop: 4 }}>
-              Ninguna imagen seleccionada
+            <Text style={{ fontFamily: F.medium, color: subtextColor, fontSize: 12, marginTop: 4, textAlign: 'center' }}>
+              {emptyLabel || 'Ninguna imagen seleccionada'}
             </Text>
           </View>
         )}
 
         {/* Action Controls */}
         <View style={styles.controlsCol}>
-          <TouchableOpacity 
-            style={[styles.uploadBtn, { backgroundColor: isDark ? '#bdd2fe' : '#001136' }]}
+          <TouchableOpacity
+            style={[styles.uploadBtn, { backgroundColor: isDark ? '#bdd2fe' : '#001136', opacity: isUploading ? 0.65 : 1 }]}
             onPress={handlePickLocalImage}
+            disabled={isUploading}
             activeOpacity={0.85}
           >
-            <MaterialIcons 
-              name="file-upload" 
-              size={18} 
-              color={isDark ? '#001136' : '#FFFFFF'} 
+            <MaterialIcons
+              name="file-upload"
+              size={18}
+              color={isDark ? '#001136' : '#FFFFFF'}
             />
             <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF', fontSize: 12 }}>
-              {imageUri ? 'Cambiar Imagen' : 'Subir Imagen del Equipo'}
+              {isUploading
+                ? 'Guardando en /uploads...'
+                : displayUri
+                ? 'Cambiar Imagen'
+                : (uploadButtonLabel || 'Subir Imagen del Equipo')}
             </Text>
           </TouchableOpacity>
 
-          {/* Quick URL Input */}
-          <View style={[styles.urlInputRow, { borderColor: borderCol }]}>
-            <MaterialIcons name="link" size={16} color={subtextColor} />
-            <TextInput
-              style={[styles.urlInput, { color: textColor, fontFamily: F.medium }]}
-              value={imageUri?.startsWith('http') ? imageUri : ''}
-              onChangeText={onImageChange}
-              placeholder="O pegar URL de imagen..."
-              placeholderTextColor={subtextColor}
-              autoCapitalize="none"
-            />
-          </View>
+          {/* Saved local path indicator */}
+          {isStoredLocalPath(imageUri) ? (
+            <View style={[styles.savedPathBadge, { borderColor: 'rgba(16, 185, 129, 0.35)', backgroundColor: 'rgba(16, 185, 129, 0.10)' }]}>
+              <MaterialIcons name="folder" size={14} color="#10B981" />
+              <Text style={{ fontFamily: F.semibold, color: '#10B981', fontSize: 10.5, flex: 1 }} numberOfLines={1}>
+                Ruta local: {imageUri}
+              </Text>
+            </View>
+          ) : (
+            <View style={[styles.urlInputRow, { borderColor: borderCol }]}>
+              <MaterialIcons name="link" size={16} color={subtextColor} />
+              <TextInput
+                style={[styles.urlInput, { color: textColor, fontFamily: F.medium }]}
+                value={imageUri?.startsWith('http') ? imageUri : ''}
+                onChangeText={(txt) => {
+                  setUploadError(null);
+                  onImageChange(txt);
+                }}
+                placeholder="O pegar URL externa de imagen..."
+                placeholderTextColor={subtextColor}
+                autoCapitalize="none"
+              />
+            </View>
+          )}
         </View>
       </View>
+
+      {uploadError && (
+        <View style={styles.errorBanner}>
+          <MaterialIcons name="error-outline" size={15} color="#EF4444" />
+          <Text style={{ fontFamily: F.semibold, color: '#EF4444', fontSize: 11, flex: 1 }}>
+            {uploadError}
+          </Text>
+        </View>
+      )}
 
       {/* Preset Suggestions (if available) */}
       {presetImages.length > 0 && (
@@ -159,9 +237,9 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
               <TouchableOpacity
                 key={idx}
                 style={[
-                  styles.presetChip, 
+                  styles.presetChip,
                   { backgroundColor: cardBg, borderColor: borderCol },
-                  imageUri === preset.uri && { borderColor: '#00ae78', borderWidth: 1.5 }
+                  imageUri === preset.uri && { borderColor: '#00ae78', borderWidth: 1.5 },
                 ]}
                 onPress={() => onImageChange(preset.uri)}
               >
@@ -240,6 +318,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 8,
   },
+  savedPathBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
   urlInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -254,6 +341,18 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 11,
     padding: 2,
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.25)',
   },
   presetsRow: {
     marginTop: 6,

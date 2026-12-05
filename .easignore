@@ -17,6 +17,7 @@ ios/
 .agent/
 .claude/
 .vscode/
+uploads/
 assets/documentation/
 fix.js
 fix-jsx.js

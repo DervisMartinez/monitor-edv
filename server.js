@@ -10,8 +10,24 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
+if (typeof process.loadEnvFile === 'function') {
+  try {
+    process.loadEnvFile(path.join(__dirname, '.env'));
+  } catch {}
+} else {
+  try {
+    require('dotenv').config({ path: path.join(__dirname, '.env') });
+  } catch {}
+}
+
+const {
+  handleMediaRequest,
+  ensureUploadRootExists,
+} = require('./scripts/mediaUploadHandler');
+
 const PORT = parseInt(process.env.PORT || '8081', 10);
 const DIST_DIR = path.join(__dirname, 'dist');
+const UPLOAD_DIR = ensureUploadRootExists();
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -28,17 +44,24 @@ const MIME_TYPES = {
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
   '.otf': 'font/otf',
+  '.pdf': 'application/pdf',
   '.map': 'application/json',
 };
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   // CORS Headers
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
+    return;
+  }
+
+  // Ruta predefinida de guardado y servicio de imágenes (/api/uploads y /uploads/*)
+  if (await handleMediaRequest(req, res)) {
     return;
   }
 
@@ -92,5 +115,6 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log('🚀 EMPRESAS DEL VALLE - PANEL WEB ADMINISTRATIVO');
   console.log(`🌐 Servidor activo en http://0.0.0.0:${PORT}`);
   console.log(`📁 Directorio servido: ${DIST_DIR}`);
+  console.log(`🖼️  Ruta de imágenes: ${UPLOAD_DIR}`);
   console.log('=====================================================');
 });

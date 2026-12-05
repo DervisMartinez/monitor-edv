@@ -23,6 +23,9 @@ import { PlantReportModal } from './PlantReportModal';
 import { ImageUploader } from './ImageUploader';
 import { AnalyticsDashboardSection } from './AnalyticsDashboardSection';
 import { VehiclesSection } from './VehiclesSection';
+import { InverterBatterySection } from './InverterBatterySection';
+import { DocumentationSection } from './DocumentationSection';
+import { resolveMediaUri } from '../../../services/localMediaService';
 import {
   computeFleetAnalytics,
   formatMinutesDuration,
@@ -30,7 +33,7 @@ import {
 } from '../../../domain/analytics/fleetAnalytics';
 import { getOutageEndedBy, getOutageStartedBy } from '../../utils/outageActor';
 
-type AdminTab = 'overview' | 'analytics' | 'vehicles' | 'users' | 'generators' | 'companies' | 'horometers' | 'outages' | 'services';
+type AdminTab = 'overview' | 'analytics' | 'vehicles' | 'inverters' | 'users' | 'generators' | 'companies' | 'horometers' | 'outages' | 'services' | 'documentation';
 
 export const AdminDashboard: React.FC = () => {
   const { 
@@ -73,6 +76,14 @@ export const AdminDashboard: React.FC = () => {
     saveVehicleDocument,
     updateVehicleDocument,
     deleteVehicleDocument,
+    inverters,
+    batteryReports,
+    saveInverter,
+    updateInverter,
+    deleteInverter,
+    addBatteryReport,
+    updateBatteryReport,
+    deleteBatteryReport,
     logout 
   } = useMyMoto();
   const { colors, isDark, toggleTheme } = useTheme();
@@ -824,12 +835,14 @@ export const AdminDashboard: React.FC = () => {
     { id: 'overview', label: 'Resumen General', icon: 'dashboard' },
     { id: 'analytics', label: 'Estadísticas y Comparativas', icon: 'bar-chart' },
     { id: 'vehicles', label: 'Flota de Vehículos', icon: 'directions-car' },
-    { id: 'users', label: 'Crear / Gestionar Usuarios', icon: 'group-add' },
     { id: 'generators', label: 'Plantas Eléctricas', icon: 'precision-manufacturing' },
+    { id: 'inverters', label: 'Inversores & Baterías Must', icon: 'battery-charging-full' },
+    { id: 'users', label: 'Crear / Gestionar Usuarios', icon: 'group-add' },
     { id: 'companies', label: 'Empresas & Dptos', icon: 'domain' },
     { id: 'horometers', label: 'Horómetros en Vivo', icon: 'speed' },
     { id: 'outages', label: 'Cortes Eléctricos', icon: 'flash-off' },
     { id: 'services', label: 'Mantenimientos', icon: 'build' },
+    { id: 'documentation', label: 'Documentación', icon: 'menu-book' },
   ];
 
   return (
@@ -902,6 +915,25 @@ export const AdminDashboard: React.FC = () => {
               {currentUser?.email || 'admin@empresasdelvalle.com'}
             </Text>
           )}
+
+          {/* Quick Documentation Button */}
+          <TouchableOpacity
+            onPress={() => setActiveTab('documentation')}
+            style={[
+              styles.topbarIconBtn,
+              {
+                backgroundColor: activeTab === 'documentation' ? colors.primary : inputBg,
+              },
+            ]}
+            activeOpacity={0.7}
+            accessibilityLabel="Abrir documentación y manuales"
+          >
+            <MaterialIcons
+              name="menu-book"
+              size={18}
+              color={activeTab === 'documentation' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary}
+            />
+          </TouchableOpacity>
 
           {/* Theme Toggle */}
           <TouchableOpacity 
@@ -1098,6 +1130,25 @@ export const AdminDashboard: React.FC = () => {
                     {vehicles.filter(v => v.vehicleType === 'moto').length} motos · {vehicles.filter(v => v.vehicleType === 'car').length} carros
                   </Text>
                 </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.kpiCard, { backgroundColor: cardBg, borderLeftColor: '#0EA5E9' }]}
+                  onPress={() => setActiveTab('inverters')}
+                  activeOpacity={0.8}
+                >
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Text style={{ fontFamily: F.semibold, color: textSecondary, fontSize: 11 }}>BATERÍAS MUST LP1600</Text>
+                    <MaterialIcons name="battery-charging-full" size={22} color="#0EA5E9" />
+                  </View>
+                  <Text style={[styles.kpiNumber, { fontFamily: F.extrabold, color: textPrimary, fontVariant: ['tabular-nums'] }]}>
+                    {inverters.length > 0
+                      ? `${Math.round(inverters.reduce((acc, i) => acc + (i.currentSocPct ?? 0), 0) / inverters.length)}%`
+                      : '0 eq.'}
+                  </Text>
+                  <Text style={{ fontFamily: F.medium, color: '#0EA5E9', fontSize: 11, fontVariant: ['tabular-nums'] }}>
+                    {inverters.length} inversores · {batteryReports.length} reportes
+                  </Text>
+                </TouchableOpacity>
               </View>
 
               {/* Live Plant Status Summary Cards */}
@@ -1131,7 +1182,7 @@ export const AdminDashboard: React.FC = () => {
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
                           <View style={[styles.plantIconCircle, { backgroundColor: isDark ? 'rgba(189,210,254,0.12)' : 'rgba(0,17,54,0.08)' }]}>
                             {gen.customImageUri || gen.imageUrl ? (
-                              <Image source={{ uri: gen.customImageUri || gen.imageUrl }} style={{ width: 34, height: 34, borderRadius: 17 }} resizeMode="cover" />
+                              <Image source={{ uri: resolveMediaUri(gen.customImageUri || gen.imageUrl) }} style={{ width: 34, height: 34, borderRadius: 17 }} resizeMode="cover" />
                             ) : (
                               <MaterialCommunityIcons name="engine" size={22} color={colors.primary} />
                             )}
@@ -1454,6 +1505,33 @@ export const AdminDashboard: React.FC = () => {
               onUpdateVehicleDocument={updateVehicleDocument}
               onDeleteVehicleDocument={deleteVehicleDocument}
               onUpdateAppUser={updateAppUser}
+              isDark={isDark}
+              colors={{
+                primary: colors.primary,
+                onSurface: colors.onSurface,
+                onSurfaceVariant: colors.onSurfaceVariant,
+                surface: colors.surface,
+              }}
+              onNotify={notify}
+            />
+          )}
+
+          {/* ==================================================== */}
+          {/* TAB 1D: INVERSORES MUST & BATERÍAS LP1600 LiFePO4    */}
+          {/* ==================================================== */}
+          {activeTab === 'inverters' && (
+            <InverterBatterySection
+              inverters={inverters}
+              batteryReports={batteryReports}
+              companies={companies}
+              departments={departments}
+              currentUser={currentUser}
+              onSaveInverter={saveInverter}
+              onUpdateInverter={updateInverter}
+              onDeleteInverter={deleteInverter}
+              onAddBatteryReport={addBatteryReport}
+              onUpdateBatteryReport={updateBatteryReport}
+              onDeleteBatteryReport={deleteBatteryReport}
               isDark={isDark}
               colors={{
                 primary: colors.primary,
@@ -2678,7 +2756,7 @@ export const AdminDashboard: React.FC = () => {
                         <View style={{ flexDirection: isMobile ? 'column' : 'row', gap: 14, alignItems: isMobile ? 'flex-start' : 'center' }}>
                           <View style={[styles.genImgContainer, { backgroundColor: isDark ? '#0a2558' : '#F8FAFC' }]}>
                             {gen.customImageUri || gen.imageUrl ? (
-                              <Image source={{ uri: gen.customImageUri || gen.imageUrl }} style={{ width: 100, height: 85, borderRadius: 8 }} resizeMode="cover" />
+                              <Image source={{ uri: resolveMediaUri(gen.customImageUri || gen.imageUrl) }} style={{ width: 100, height: 85, borderRadius: 8 }} resizeMode="cover" />
                             ) : gen.catalogImageRes ? (
                               <Image source={gen.catalogImageRes} style={{ width: 100, height: 85 }} resizeMode="contain" />
                             ) : (
@@ -2926,7 +3004,7 @@ export const AdminDashboard: React.FC = () => {
                         {/* Image Banner */}
                         <View style={styles.orgCardBanner}>
                           {comp.imageUrl ? (
-                            <Image source={{ uri: comp.imageUrl }} style={styles.orgCardImg} resizeMode="cover" />
+                            <Image source={{ uri: resolveMediaUri(comp.imageUrl) }} style={styles.orgCardImg} resizeMode="cover" />
                           ) : (
                             <View style={[styles.orgCardImgPlaceholder, { backgroundColor: inputBg }]}>
                               <MaterialIcons name="business" size={40} color={colors.primary} />
@@ -3005,7 +3083,7 @@ export const AdminDashboard: React.FC = () => {
                         {/* Image Banner */}
                         <View style={styles.orgCardBanner}>
                           {dept.imageUrl ? (
-                            <Image source={{ uri: dept.imageUrl }} style={styles.orgCardImg} resizeMode="cover" />
+                            <Image source={{ uri: resolveMediaUri(dept.imageUrl) }} style={styles.orgCardImg} resizeMode="cover" />
                           ) : (
                             <View style={[styles.orgCardImgPlaceholder, { backgroundColor: inputBg }]}>
                               <MaterialIcons name="domain" size={40} color="#00ae78" />
@@ -3068,6 +3146,37 @@ export const AdminDashboard: React.FC = () => {
                 </View>
               )}
             </View>
+          )}
+
+          {/* ==================================================== */}
+          {/* TAB: DOCUMENTACIÓN TÉCNICA, MANUALES Y DESCARGAS PDF */}
+          {/* ==================================================== */}
+          {activeTab === 'documentation' && (
+            <DocumentationSection
+              generators={generators}
+              vehicles={vehicles}
+              inverters={inverters}
+              batteryReports={batteryReports}
+              companies={companies}
+              departments={departments}
+              appUsers={appUsers}
+              horometerLogs={horometerLogs}
+              outages={outages}
+              services={services}
+              vehicleServices={vehicleServices}
+              vehicleOdometerLogs={vehicleOdometerLogs}
+              vehicleDocuments={vehicleDocuments}
+              currentUser={currentUser}
+              isDark={isDark}
+              colors={{
+                primary: colors.primary,
+                onSurface: colors.onSurface,
+                onSurfaceVariant: colors.onSurfaceVariant,
+                surface: colors.surface,
+              }}
+              onNavigateTab={(tab) => setActiveTab(tab)}
+              onNotify={notify}
+            />
           )}
 
         </ScrollView>
@@ -3348,6 +3457,7 @@ export const AdminDashboard: React.FC = () => {
                 imageUri={editPlantCustomImg}
                 onImageChange={setEditPlantCustomImg}
                 isDark={isDark}
+                folder="plants"
                 presetImages={[
                   { label: 'C125 Insonorizada', uri: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=600&q=80' },
                   { label: 'C75 Canopy Silencioso', uri: 'https://images.unsplash.com/photo-1581092335397-9583fe92d232?auto=format&fit=crop&w=600&q=80' },
@@ -3647,6 +3757,7 @@ export const AdminDashboard: React.FC = () => {
                 imageUri={newPlantCustomImg}
                 onImageChange={setNewPlantCustomImg}
                 isDark={isDark}
+                folder="plants"
                 presetImages={[
                   { label: 'C125 Insonorizada', uri: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=600&q=80' },
                   { label: 'C75 Canopy Silencioso', uri: 'https://images.unsplash.com/photo-1581092335397-9583fe92d232?auto=format&fit=crop&w=600&q=80' },
@@ -4018,6 +4129,7 @@ export const AdminDashboard: React.FC = () => {
                   imageUri={compImage}
                   onImageChange={setCompImage}
                   isDark={isDark}
+                  folder="companies"
                   presetImages={[
                     { label: 'Sede Corporativa Moderna', uri: 'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=600&q=80' },
                     { label: 'Planta Agroindustrial', uri: 'https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=600&q=80' },
@@ -4143,6 +4255,7 @@ export const AdminDashboard: React.FC = () => {
                   imageUri={deptImage}
                   onImageChange={setDeptImage}
                   isDark={isDark}
+                  folder="departments"
                   presetImages={[
                     { label: 'Oficinas & Servicios', uri: 'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=600&q=80' },
                     { label: 'DataCenter & Servidores', uri: 'https://images.unsplash.com/photo-1558494949-ef010cbdcc31?auto=format&fit=crop&w=600&q=80' },

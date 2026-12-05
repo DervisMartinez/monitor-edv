@@ -31,6 +31,8 @@ import { VehicleDashboardTab } from '../components/vehicle/VehicleDashboardTab';
 import { VehicleServicesTab } from '../components/vehicle/VehicleServicesTab';
 import { VehicleWalletTab } from '../components/vehicle/VehicleWalletTab';
 import { VehicleHistoryTab } from '../components/vehicle/VehicleHistoryTab';
+import { MobileBatteryTab } from '../components/battery/MobileBatteryTab';
+import { MobileNavigationDrawer } from '../components/MobileNavigationDrawer';
 import { VehicleReportModal } from '../components/VehicleReportModal';
 import { VehicleComponentType } from '../../domain/entities/Vehicle';
 import { getOutageEndedBy, getOutageStartedBy } from '../utils/outageActor';
@@ -53,7 +55,9 @@ export const MainApp = () => {
 
   const [activeTab, setActiveTab] = useState<'moto' | 'outages' | 'services' | 'history' | 'profile'>('moto');
   const [visitedTabs, setVisitedTabs] = useState<Set<string>>(new Set(['moto']));
-  const [moduleMode, setModuleMode] = useState<'generator' | 'vehicle'>('generator');
+  const [moduleMode, setModuleMode] = useState<'generator' | 'battery' | 'vehicle'>('generator');
+  const [batteryCaptureOpen, setBatteryCaptureOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [vehicleTab, setVehicleTab] = useState<'vehicle' | 'services' | 'wallet' | 'history' | 'profile'>('vehicle');
   const [vehicleServiceComp, setVehicleServiceComp] = useState<VehicleComponentType | undefined>(undefined);
   const [vehicleReportVisible, setVehicleReportVisible] = useState(false);
@@ -164,9 +168,56 @@ export const MainApp = () => {
         }
       ]}>
 
+        {/* TOP HEADER WITH HAMBURGER NAVIGATION DRAWER TRIGGER */}
+        <View style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          paddingTop: Math.max(insets.top + 6, 10),
+          paddingBottom: 8,
+          paddingHorizontal: 14,
+          backgroundColor: barBg,
+          borderBottomWidth: 1,
+          borderBottomColor: borderHairline,
+        }}>
+          <TouchableOpacity
+            onPress={() => setDrawerOpen(true)}
+            activeOpacity={0.75}
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 10,
+              backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+              justifyContent: 'center',
+              alignItems: 'center',
+            }}
+            accessibilityLabel="Abrir menú lateral"
+          >
+            <MaterialIcons name="menu" size={23} color={colors.onSurface} />
+          </TouchableOpacity>
+
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Text style={{ fontFamily: F.bold, fontSize: 13.5, color: colors.onSurface }} numberOfLines={1}>
+              {moduleMode === 'battery'
+                ? 'Baterías Must LP1600'
+                : moduleMode === 'vehicle' && hasAssignedVehicles
+                ? 'Flota Vehicular'
+                : 'Planta Eléctrica'}
+            </Text>
+            <Text style={{ fontFamily: F.medium, fontSize: 10.5, color: colors.onSurfaceVariant }} numberOfLines={1}>
+              EDV Monitor · {currentUser?.fullName || 'Operador'}
+            </Text>
+          </View>
+        </View>
+
         {/* MOBILE MAIN VIEW - TABS PERSIST IN MEMORY FOR INSTANT NAVIGATION */}
         <View style={{ flex: 1 }}>
-          {(!hasAssignedVehicles || moduleMode === 'generator') ? (
+          {moduleMode === 'battery' ? (
+            <MobileBatteryTab
+              captureOpen={batteryCaptureOpen}
+              onCloseCapture={() => setBatteryCaptureOpen(false)}
+            />
+          ) : (!hasAssignedVehicles || moduleMode === 'generator') ? (
             <>
               <View style={{ flex: 1, display: activeTab === 'moto' ? 'flex' : 'none' }}>
                 <DashboardTab onNavigateTab={handleSelectTab} />
@@ -217,8 +268,8 @@ export const MainApp = () => {
           )}
         </View>
 
-        {/* SELECTOR MODULAR INFERIOR (SOLO si el usuario tiene al menos 1 vehículo asignado en 8081) */}
-        {hasAssignedVehicles && (
+        {/* SELECTOR MODULAR INFERIOR (Planta · Baterías Must · Vehículo si tiene asignados) */}
+        {(true) && (
           <View
             style={{
               flexDirection: 'row',
@@ -277,7 +328,7 @@ export const MainApp = () => {
               </TouchableOpacity>
 
               <TouchableOpacity
-                onPress={() => setModuleMode('vehicle')}
+                onPress={() => setModuleMode('battery')}
                 style={{
                   flex: 1,
                   flexDirection: 'row',
@@ -286,28 +337,60 @@ export const MainApp = () => {
                   gap: 6,
                   paddingVertical: 7,
                   borderRadius: 999,
-                  backgroundColor: moduleMode === 'vehicle' ? '#8B5CF6' : 'transparent',
+                  backgroundColor: moduleMode === 'battery' ? '#0284C7' : 'transparent',
                 }}
                 activeOpacity={0.85}
               >
-                <MaterialIcons
-                  name={activeVehicle?.vehicleType === 'car' ? 'directions-car' : 'two-wheeler'}
+                <MaterialCommunityIcons
+                  name="battery-charging-high"
                   size={15}
-                  color={moduleMode === 'vehicle' ? '#FFFFFF' : colors.onSurfaceVariant}
+                  color={moduleMode === 'battery' ? '#FFFFFF' : colors.onSurfaceVariant}
                 />
                 <Text
                   style={{
                     fontFamily: F.bold,
                     fontSize: 11.5,
-                    color: moduleMode === 'vehicle' ? '#FFFFFF' : colors.onSurfaceVariant,
+                    color: moduleMode === 'battery' ? '#FFFFFF' : colors.onSurfaceVariant,
                   }}
                 >
-                  Vehículo{userVehicles.length > 1 ? ` (${userVehicles.length})` : ''}
+                  Baterías
                 </Text>
               </TouchableOpacity>
+
+              {hasAssignedVehicles && (
+                <TouchableOpacity
+                  onPress={() => setModuleMode('vehicle')}
+                  style={{
+                    flex: 1,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    paddingVertical: 7,
+                    borderRadius: 999,
+                    backgroundColor: moduleMode === 'vehicle' ? '#8B5CF6' : 'transparent',
+                  }}
+                  activeOpacity={0.85}
+                >
+                  <MaterialIcons
+                    name={activeVehicle?.vehicleType === 'car' ? 'directions-car' : 'two-wheeler'}
+                    size={15}
+                    color={moduleMode === 'vehicle' ? '#FFFFFF' : colors.onSurfaceVariant}
+                  />
+                  <Text
+                    style={{
+                      fontFamily: F.bold,
+                      fontSize: 11.5,
+                      color: moduleMode === 'vehicle' ? '#FFFFFF' : colors.onSurfaceVariant,
+                    }}
+                  >
+                    Vehículo{userVehicles.length > 1 ? ` (${userVehicles.length})` : ''}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
 
-            {moduleMode === 'vehicle' && (
+            {hasAssignedVehicles && moduleMode === 'vehicle' && (
               <TouchableOpacity
                 onPress={() => setVehicleTab('profile')}
                 style={{
@@ -342,7 +425,54 @@ export const MainApp = () => {
           }
         ]}>
           {/* Left 2 Tabs */}
-          {(!hasAssignedVehicles || moduleMode === 'generator') ? (
+          {moduleMode === 'battery' ? (
+            <View style={styles.navGroup}>
+              <TouchableOpacity
+                style={styles.navButton}
+                onPress={() => setModuleMode('battery')}
+                activeOpacity={0.7}
+              >
+                <MaterialCommunityIcons
+                  name="battery-charging-high"
+                  size={22}
+                  color="#0284C7"
+                />
+                <Text style={[
+                  styles.navLabel,
+                  {
+                    fontFamily: F.bold,
+                    color: '#0284C7',
+                  }
+                ]}>
+                  Baterías
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.navButton}
+                onPress={() => {
+                  setModuleMode('generator');
+                  handleSelectTab('moto');
+                }}
+                activeOpacity={0.7}
+              >
+                <MaterialCommunityIcons
+                  name="engine"
+                  size={21}
+                  color={colors.onSurfaceVariant}
+                />
+                <Text style={[
+                  styles.navLabel,
+                  {
+                    fontFamily: F.medium,
+                    color: colors.onSurfaceVariant,
+                  }
+                ]}>
+                  Planta
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : (!hasAssignedVehicles || moduleMode === 'generator') ? (
             <View style={styles.navGroup}>
               <TouchableOpacity 
                 style={styles.navButton}
@@ -448,9 +578,55 @@ export const MainApp = () => {
             </TouchableOpacity>
           </View>
 
-          {/* Right 2 Tabs: Servicios, Perfil */}
           {/* Right 2 Tabs */}
-          {(!hasAssignedVehicles || moduleMode === 'generator') ? (
+          {moduleMode === 'battery' ? (
+            <View style={styles.navGroup}>
+              <TouchableOpacity
+                style={styles.navButton}
+                onPress={() => setBatteryCaptureOpen(true)}
+                activeOpacity={0.7}
+              >
+                <MaterialIcons
+                  name="photo-camera"
+                  size={21}
+                  color="#0284C7"
+                />
+                <Text style={[
+                  styles.navLabel,
+                  {
+                    fontFamily: F.bold,
+                    color: '#0284C7',
+                  }
+                ]}>
+                  Tomar Foto
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.navButton}
+                onPress={() => {
+                  setModuleMode('generator');
+                  handleSelectTab('profile');
+                }}
+                activeOpacity={0.7}
+              >
+                <MaterialIcons
+                  name="person"
+                  size={22}
+                  color={colors.onSurfaceVariant}
+                />
+                <Text style={[
+                  styles.navLabel,
+                  {
+                    fontFamily: F.medium,
+                    color: colors.onSurfaceVariant,
+                  }
+                ]}>
+                  Perfil
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : (!hasAssignedVehicles || moduleMode === 'generator') ? (
             <View style={styles.navGroup}>
               <TouchableOpacity 
                 style={styles.navButton}
@@ -551,7 +727,54 @@ export const MainApp = () => {
           onPress={() => setQuickActionVisible(false)}
         >
           <View style={[styles.actionSheetCard, { backgroundColor: isDark ? '#191C24' : '#FFFFFF' }]}>
-            {hasAssignedVehicles && moduleMode === 'vehicle' ? (
+            {moduleMode === 'battery' ? (
+              <>
+                <Text style={{ fontFamily: F.bold, color: colors.onSurface, fontSize: 16, marginBottom: 14 }}>
+                  Acción Rápida · Baterías Must LP1600
+                </Text>
+
+                <TouchableOpacity
+                  style={styles.actionOptionRow}
+                  onPress={() => {
+                    setQuickActionVisible(false);
+                    setBatteryCaptureOpen(true);
+                  }}
+                >
+                  <View style={[styles.actionIconCircle, { backgroundColor: 'rgba(2, 132, 199, 0.16)' }]}>
+                    <MaterialIcons name="photo-camera" size={22} color="#0284C7" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontFamily: F.bold, color: colors.onSurface, fontSize: 14 }}>
+                      Tomar Foto y Reportar Carga (%)
+                    </Text>
+                    <Text style={{ fontFamily: F.regular, color: colors.onSurfaceVariant, fontSize: 11 }}>
+                      Subir foto de pantalla Must LP1600, porcentaje, fecha/hora y firma
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.actionOptionRow}
+                  onPress={() => {
+                    setQuickActionVisible(false);
+                    setModuleMode('generator');
+                    handleSelectTab('moto');
+                  }}
+                >
+                  <View style={[styles.actionIconCircle, { backgroundColor: 'rgba(37, 99, 235, 0.15)' }]}>
+                    <MaterialCommunityIcons name="engine" size={22} color={colors.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontFamily: F.bold, color: colors.onSurface, fontSize: 14 }}>
+                      Cambiar a Monitor de Planta Eléctrica
+                    </Text>
+                    <Text style={{ fontFamily: F.regular, color: colors.onSurfaceVariant, fontSize: 11 }}>
+                      Ver horómetro, cortes eléctricos y servicios de planta
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              </>
+            ) : hasAssignedVehicles && moduleMode === 'vehicle' ? (
               <>
                 <Text style={{ fontFamily: F.bold, color: colors.onSurface, fontSize: 16, marginBottom: 14 }}>
                   Acción Rápida Vehicular ({activeVehicle?.brand} {activeVehicle?.model})
@@ -708,6 +931,28 @@ export const MainApp = () => {
                 </Text>
               </View>
             </TouchableOpacity>
+
+            {/* Opción 4: Reporte de Carga Baterías Must LP1600 */}
+            <TouchableOpacity
+              style={styles.actionOptionRow}
+              onPress={() => {
+                setQuickActionVisible(false);
+                setModuleMode('battery');
+                setBatteryCaptureOpen(true);
+              }}
+            >
+              <View style={[styles.actionIconCircle, { backgroundColor: 'rgba(2, 132, 199, 0.16)' }]}>
+                <MaterialCommunityIcons name="battery-charging-high" size={22} color="#0284C7" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontFamily: F.bold, color: colors.onSurface, fontSize: 14 }}>
+                  Foto y Carga Baterías Must LP1600
+                </Text>
+                <Text style={{ fontFamily: F.regular, color: colors.onSurfaceVariant, fontSize: 11 }}>
+                  Tomar foto de pantalla, reportar porcentaje %, fecha, hora y firmar
+                </Text>
+              </View>
+            </TouchableOpacity>
               </>
             )}
           </View>
@@ -846,6 +1091,33 @@ export const MainApp = () => {
           vehicle={activeVehicle}
         />
       )}
+
+      <MobileNavigationDrawer
+        visible={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        moduleMode={moduleMode}
+        hasAssignedVehicles={hasAssignedVehicles}
+        currentUser={currentUser}
+        onSelectGenerator={() => {
+          setModuleMode('generator');
+          handleSelectTab('moto');
+        }}
+        onSelectBattery={() => setModuleMode('battery')}
+        onOpenBatteryCapture={() => {
+          setModuleMode('battery');
+          setBatteryCaptureOpen(true);
+        }}
+        onSelectVehicle={() => {
+          if (hasAssignedVehicles) {
+            setModuleMode('vehicle');
+            setVehicleTab('vehicle');
+          }
+        }}
+        onSelectProfile={() => {
+          setModuleMode('generator');
+          handleSelectTab('profile');
+        }}
+      />
 
     </View>
   );
