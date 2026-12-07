@@ -1,5 +1,12 @@
 import { Platform } from 'react-native';
 import { ENV } from '../constants/config';
+import {
+  fetchWithTimeout,
+  getCachedBackendBase,
+  getDefaultDevServerBase,
+  isLocalExpoMetroDev,
+  resolveBackendBase,
+} from './backendGateway';
 
 export type MediaFolder =
   | 'battery-reports'
@@ -19,68 +26,9 @@ export interface UploadMediaResult {
   sizeBytes?: number;
 }
 
-let cachedApiBase: string | null = null;
-
-function isLocalExpoMetroDev(): boolean {
-  if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
-  const { hostname, port } = window.location;
-  const isLocalHost = hostname === 'localhost' || hostname === '127.0.0.1';
-  return Boolean(__DEV__ && isLocalHost && (port === '8081' || port === '8082'));
-}
-
-function getDefaultDevMediaBase(): string {
-  if (ENV.MEDIA_UPLOAD_URL) {
-    return ENV.MEDIA_UPLOAD_URL.replace(/\/+$/, '');
-  }
-  if (typeof window !== 'undefined' && window.location) {
-    return `http://${window.location.hostname}:8085`;
-  }
-  return 'http://localhost:8085';
-}
-
-async function probeMediaHealth(baseUrl: string): Promise<boolean> {
-  try {
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), 1600) : null;
-    const res = await fetch(`${baseUrl}/api/uploads/health`, {
-      method: 'GET',
-      signal: controller ? controller.signal : undefined,
-    });
-    if (timer) clearTimeout(timer);
-    if (!res.ok) return false;
-    const ct = res.headers.get('content-type') || '';
-    if (!ct.includes('application/json')) return false;
-    const data = await res.json();
-    return Boolean(data && data.ok && data.service === 'edv-local-media-storage');
-  } catch {
-    return false;
-  }
-}
-
 export async function resolveMediaApiBase(): Promise<string> {
-  if (cachedApiBase !== null) return cachedApiBase;
-
-  const candidates: string[] = [];
-  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location) {
-    const sameOrigin = window.location.origin.replace(/\/+$/, '');
-    if (isLocalExpoMetroDev()) {
-      candidates.push(getDefaultDevMediaBase(), sameOrigin);
-    } else {
-      candidates.push(sameOrigin);
-      if (ENV.MEDIA_UPLOAD_URL) {
-        candidates.push(ENV.MEDIA_UPLOAD_URL.replace(/\/+$/, ''));
-      }
-    }
-  } else if (ENV.MEDIA_UPLOAD_URL) {
-    candidates.push(ENV.MEDIA_UPLOAD_URL.replace(/\/+$/, ''));
-  }
-
-  for (const base of candidates) {
-    if (await probeMediaHealth(base)) {
-      cachedApiBase = base;
-      return base;
-    }
-  }
+  const base = await resolveBackendBase('media');
+  if (base) return base;
 
   throw new Error(
     'El servidor de archivos en ruta local (/uploads) no está disponible. Ejecuta "npm run media:server" en desarrollo o usa "npm run serve" en producción.'
@@ -107,14 +55,18 @@ export function resolveMediaUri(rawUri?: string | null): string | undefined {
   }
 
   if (trimmed.startsWith('/uploads/')) {
+    const cachedBase = getCachedBackendBase('media');
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      if (cachedApiBase) {
-        return `${cachedApiBase}${trimmed}`;
+      if (cachedBase) {
+        return `${cachedBase}${trimmed}`;
       }
       if (isLocalExpoMetroDev()) {
-        return `${getDefaultDevMediaBase()}${trimmed}`;
+        return `${getDefaultDevServerBase()}${trimmed}`;
       }
       return `${window.location.origin}${trimmed}`;
+    }
+    if (cachedBase) {
+      return `${cachedBase}${trimmed}`;
     }
     if (ENV.MEDIA_UPLOAD_URL) {
       return `${ENV.MEDIA_UPLOAD_URL.replace(/\/+$/, '')}${trimmed}`;
@@ -203,7 +155,7 @@ export async function uploadImageToPredefinedPath(
   }
 
   const baseUrl = await resolveMediaApiBase();
-  const response = await fetch(`${baseUrl}/api/uploads`, {
+  const response = await fetchWithTimeout(`${baseUrl}/api/uploads`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -212,7 +164,7 @@ export async function uploadImageToPredefinedPath(
       mimeType,
       folder,
     }),
-  });
+  }, 20000);
 
   const json = await response.json().catch(() => null);
   if (!response.ok || !json?.ok || !json?.relativePath) {

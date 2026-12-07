@@ -31,6 +31,7 @@ import { CHARGE_MODE_META } from '../../constants/inverterBattery';
 import { GENERATOR_CATALOG } from '../../data/catalog';
 import { MOTO_CATALOG, CAR_CATALOG, ALL_VEHICLE_CATALOG } from '../../data/vehicleCatalog';
 import { supabase } from '../../data/supabaseClient';
+import { fetchDbSyncBundle } from '../../services/backendGateway';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Initial Companies
@@ -1090,6 +1091,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     isSyncingRef.current = true;
 
     try {
+      const bulkBundle = await fetchDbSyncBundle();
       const [
         gensRes,
         logsRes,
@@ -1104,21 +1106,37 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         vDocsRes,
         invsRes,
         batReportsRes,
-      ] = await Promise.all([
-        supabase.from('generators').select('*').order('created_at', { ascending: true }),
-        supabase.from('horometer_logs').select('*').order('date', { ascending: false }),
-        supabase.from('power_outages').select('*').order('start_time', { ascending: false }),
-        supabase.from('generator_services').select('*').order('date', { ascending: false }),
-        supabase.from('app_users').select('*').order('created_at', { ascending: false }),
-        supabase.from('companies').select('*').order('created_at', { ascending: true }),
-        supabase.from('departments').select('*').order('created_at', { ascending: true }),
-        supabase.from('vehicles').select('*').order('created_at', { ascending: false }),
-        supabase.from('vehicle_services').select('*').order('date', { ascending: false }),
-        supabase.from('vehicle_odometer_logs').select('*').order('created_at', { ascending: false }),
-        supabase.from('vehicle_documents').select('*').order('created_at', { ascending: false }),
-        supabase.from('inverter_systems').select('*').order('created_at', { ascending: true }),
-        supabase.from('battery_percentage_reports').select('*').order('reported_at', { ascending: false }),
-      ]);
+      ] = bulkBundle?.tables
+        ? [
+            { data: bulkBundle.tables.generators || [], error: null },
+            { data: bulkBundle.tables.horometer_logs || [], error: null },
+            { data: bulkBundle.tables.power_outages || [], error: null },
+            { data: bulkBundle.tables.generator_services || [], error: null },
+            { data: bulkBundle.tables.app_users || [], error: null },
+            { data: bulkBundle.tables.companies || [], error: null },
+            { data: bulkBundle.tables.departments || [], error: null },
+            { data: bulkBundle.tables.vehicles || [], error: null },
+            { data: bulkBundle.tables.vehicle_services || [], error: null },
+            { data: bulkBundle.tables.vehicle_odometer_logs || [], error: null },
+            { data: bulkBundle.tables.vehicle_documents || [], error: null },
+            { data: bulkBundle.tables.inverter_systems || [], error: null },
+            { data: bulkBundle.tables.battery_percentage_reports || [], error: null },
+          ]
+        : await Promise.all([
+            supabase.from('generators').select('*').order('created_at', { ascending: true }),
+            supabase.from('horometer_logs').select('*').order('date', { ascending: false }),
+            supabase.from('power_outages').select('*').order('start_time', { ascending: false }),
+            supabase.from('generator_services').select('*').order('date', { ascending: false }),
+            supabase.from('app_users').select('*').order('created_at', { ascending: false }),
+            supabase.from('companies').select('*').order('created_at', { ascending: true }),
+            supabase.from('departments').select('*').order('created_at', { ascending: true }),
+            supabase.from('vehicles').select('*').order('created_at', { ascending: false }),
+            supabase.from('vehicle_services').select('*').order('date', { ascending: false }),
+            supabase.from('vehicle_odometer_logs').select('*').order('created_at', { ascending: false }),
+            supabase.from('vehicle_documents').select('*').order('created_at', { ascending: false }),
+            supabase.from('inverter_systems').select('*').order('created_at', { ascending: true }),
+            supabase.from('battery_percentage_reports').select('*').order('reported_at', { ascending: false }),
+          ]);
 
       const { data: cloudGens, error: gensErr } = gensRes;
       if (gensErr) {
@@ -2236,9 +2254,12 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         department_name: completeGen.departmentName || null,
         custom_image_uri: completeGen.customImageUri || null,
       };
-      await supabase.from('generators').upsert([payload]);
+      const { error: upsertErr } = await supabase.from('generators').upsert([payload]);
+      if (upsertErr) {
+        console.warn('Error saving generator in database:', upsertErr.message);
+      }
     } catch (err) {
-      console.warn('Error saving generator in Supabase:', err);
+      console.warn('Error saving generator in database:', err);
     }
   };
 
@@ -2291,75 +2312,63 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
       };
     }
 
+    let dbErrorMsg: string | undefined;
+
     try {
-      // 1. Unlink any users assigned to this generator in Supabase first (avoids FK constraint 23503)
-      try {
-        await supabase
+      // 1. Limpiar vínculos y registros dependientes en paralelo (evita bloqueos secuenciales)
+      await Promise.allSettled([
+        supabase
           .from('app_users')
           .update({ assigned_generator_id: null, assigned_generator_name: null })
-          .eq('assigned_generator_id', id);
-      } catch (userErr) {
-        console.warn('Warning unlinking users in Supabase:', userErr);
-      }
+          .eq('assigned_generator_id', id),
+        supabase.from('horometer_logs').delete().eq('generator_id', id),
+        supabase.from('power_outages').delete().eq('generator_id', id),
+        supabase.from('generator_services').delete().eq('generator_id', id),
+      ]);
 
-      // 2. Delete dependent records first to satisfy foreign key constraints
-      try {
-        await supabase.from('horometer_logs').delete().eq('generator_id', id);
-      } catch {}
-      try {
-        await supabase.from('power_outages').delete().eq('generator_id', id);
-      } catch {}
-      try {
-        await supabase.from('generator_services').delete().eq('generator_id', id);
-      } catch {}
-
-      // 3. Delete generator from Supabase
+      // 2. Eliminar la planta principal en la base de datos
       const { error: delErr } = await supabase.from('generators').delete().eq('id', id);
       if (delErr) {
-        console.error('Supabase generator delete error:', delErr);
-        // If not found by ID, attempt delete by serial number if present
+        console.error('Database generator delete error:', delErr);
         const targetGen = generators.find(g => g.id === id);
         if (targetGen?.serialNumber) {
-          try {
-            await supabase.from('generators').delete().eq('serial_number', targetGen.serialNumber);
-          } catch {}
+          const { error: serialErr } = await supabase
+            .from('generators')
+            .delete()
+            .eq('serial_number', targetGen.serialNumber);
+          if (serialErr) {
+            dbErrorMsg = delErr.message || serialErr.message;
+          }
+        } else {
+          dbErrorMsg = delErr.message;
         }
       }
-
-      // 4. Update local state and persist to AsyncStorage
+    } catch (err: any) {
+      console.warn('Error deleting generator from database:', err);
+      dbErrorMsg = err?.message || 'Error al eliminar en la base de datos';
+    } finally {
+      // 3. Actualizar estado local y persistencia siempre para mantener UI responsiva
       const filtered = generators.filter(g => g.id !== id);
       await persistGenerators(filtered);
-
-      const remainingLogs = horometerLogs.filter(l => l.generatorId !== id);
-      await persistHorometerLogs(remainingLogs);
-
-      const remainingOutages = outages.filter(o => o.generatorId !== id);
-      await persistOutages(remainingOutages);
-
-      const remainingServices = services.filter(s => s.generatorId !== id);
-      await persistServices(remainingServices);
-
-      const updatedUsers = appUsers.map(u => 
-        u.assignedGeneratorId === id 
-          ? { ...u, assignedGeneratorId: undefined, assignedGeneratorName: undefined } 
-          : u
+      await persistHorometerLogs(horometerLogs.filter(l => l.generatorId !== id));
+      await persistOutages(outages.filter(o => o.generatorId !== id));
+      await persistServices(services.filter(s => s.generatorId !== id));
+      await persistAppUsers(
+        appUsers.map(u => 
+          u.assignedGeneratorId === id 
+            ? { ...u, assignedGeneratorId: undefined, assignedGeneratorName: undefined } 
+            : u
+        )
       );
-      await persistAppUsers(updatedUsers);
 
       if (filtered.length > 0) {
         setActiveGeneratorId(prev => prev === id ? filtered[0].id : prev);
       } else {
         setActiveGeneratorId('');
       }
-
-      return { success: true };
-    } catch (err: any) {
-      console.warn('Error deleting generator from Supabase:', err);
-      // Still update local state so user interface is responsive
-      const filtered = generators.filter(g => g.id !== id);
-      await persistGenerators(filtered);
-      return { success: false, error: err?.message || 'Error al eliminar en Supabase' };
     }
+
+    return dbErrorMsg ? { success: false, error: dbErrorMsg } : { success: true };
   };
 
   const loginDirectly = async (

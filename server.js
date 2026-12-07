@@ -24,6 +24,8 @@ const {
   handleMediaRequest,
   ensureUploadRootExists,
 } = require('./scripts/mediaUploadHandler');
+const { handleDbApiRequest } = require('./scripts/dbApiHandler');
+const { CORS_HEADERS } = require('./scripts/httpHelpers');
 
 const PORT = parseInt(process.env.PORT || '8081', 10);
 const DIST_DIR = path.join(__dirname, 'dist');
@@ -50,13 +52,16 @@ const MIME_TYPES = {
 
 const server = http.createServer(async (req, res) => {
   // CORS Headers
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  Object.entries(CORS_HEADERS).forEach(([k, v]) => res.setHeader(k, v));
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
+    return;
+  }
+
+  // Puente PostgreSQL resiliente (/api/db/*)
+  if (await handleDbApiRequest(req, res)) {
     return;
   }
 

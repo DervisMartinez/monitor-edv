@@ -19,6 +19,7 @@ import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../../context/ThemeContext';
 import { useMyMoto } from '../../context/MotoContext';
 import { supabase } from '../../../data/supabaseClient';
+import { resolveMediaUri, uploadImageToPredefinedPath } from '../../../services/localMediaService';
 import { VehicleDocument, VehicleDocCategory } from '../../../domain/entities/Vehicle';
 
 type FilterStatus = 'all' | 'valid' | 'expiring' | 'expired';
@@ -133,19 +134,32 @@ export const VehicleWalletTab: React.FC = () => {
     try {
       setUploading(true);
       if (asset.base64) {
+        const mime = asset.mimeType || 'image/jpeg';
+        const rawDataUrl = `data:${mime};base64,${asset.base64}`;
+        try {
+          const uploaded = await uploadImageToPredefinedPath(rawDataUrl, {
+            folder: 'vehicle-docs',
+            fileName: activeVehicle?.plate || activeVehicle?.id || 'vehicle-doc',
+            compressOnWeb: true,
+          });
+          if (uploaded?.relativePath) {
+            return uploaded.relativePath;
+          }
+        } catch {}
+
         const ext = (asset.fileName?.split('.').pop() || 'jpg').toLowerCase();
         const filePath = `${activeVehicle?.id || 'general'}/doc-${Date.now()}.${ext}`;
         const { error } = await supabase.storage
           .from('vehicle-docs')
           .upload(filePath, decode(asset.base64), {
-            contentType: asset.mimeType || 'image/jpeg',
+            contentType: mime,
             upsert: true,
           });
         if (!error) {
           const { data } = supabase.storage.from('vehicle-docs').getPublicUrl(filePath);
           if (data?.publicUrl) return data.publicUrl;
         }
-        return `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}`;
+        return rawDataUrl;
       }
       return asset.uri;
     } catch {
@@ -392,7 +406,7 @@ export const VehicleWalletTab: React.FC = () => {
             <TouchableOpacity onPress={() => setSelectedDocImage(null)} style={styles.photoCloseBtn}>
               <MaterialIcons name="close" size={26} color="#FFFFFF" />
             </TouchableOpacity>
-            <Image source={{ uri: selectedDocImage }} style={{ width: '94%', height: '82%' }} resizeMode="contain" />
+            <Image source={{ uri: resolveMediaUri(selectedDocImage) || selectedDocImage }} style={{ width: '94%', height: '82%' }} resizeMode="contain" />
           </View>
         </Modal>
       )}
@@ -500,7 +514,7 @@ export const VehicleWalletTab: React.FC = () => {
 
               {imageUrl && (
                 <Image
-                  source={{ uri: imageUrl }}
+                  source={{ uri: resolveMediaUri(imageUrl) || imageUrl }}
                   style={{ width: '100%', height: 120, borderRadius: 12, marginTop: 10 }}
                   resizeMode="cover"
                 />

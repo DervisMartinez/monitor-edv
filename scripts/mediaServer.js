@@ -21,11 +21,15 @@ const {
   handleMediaRequest,
   ensureUploadRootExists,
 } = require('./mediaUploadHandler');
+const { handleDbApiRequest } = require('./dbApiHandler');
 
 const MEDIA_PORT = parseInt(process.env.MEDIA_PORT || '8085', 10);
 const uploadRoot = ensureUploadRootExists();
 
 const server = http.createServer(async (req, res) => {
+  if (await handleDbApiRequest(req, res)) {
+    return;
+  }
   const handled = await handleMediaRequest(req, res);
   if (!handled) {
     res.writeHead(404, {

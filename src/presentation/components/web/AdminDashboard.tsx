@@ -221,6 +221,7 @@ export const AdminDashboard: React.FC = () => {
   // ==========================================
   const [plantToDelete, setPlantToDelete] = useState<Generator | null>(null);
   const [isDeletingPlant, setIsDeletingPlant] = useState(false);
+  const [isSavingPlant, setIsSavingPlant] = useState(false);
   const [outageToDelete, setOutageToDelete] = useState<PowerOutage | null>(null);
   const [isDeletingOutage, setIsDeletingOutage] = useState(false);
 
@@ -472,43 +473,49 @@ export const AdminDashboard: React.FC = () => {
   };
 
   const handleCreatePlant = async () => {
+    if (isSavingPlant) return;
     if (!newPlantName.trim()) {
       Alert.alert('Nombre Requerido', 'Por favor ingresa un nombre para la nueva planta eléctrica.');
       return;
     }
 
-    const kvaNum = parseFloat(newPlantKva) || 125;
-    const horoNum = parseFloat(newPlantHoro) || 0;
-    const intervalNum = parseFloat(newPlantInterval) || 200;
-    const lastServNum = parseFloat(newPlantLastService) || 0;
-    const catalogItem = GENERATOR_CATALOG[newPlantCatalogIdx] || GENERATOR_CATALOG[0];
-    const matchComp = companies.find(c => c.id === newPlantCompanyId);
-    const matchDept = departments.find(d => d.id === newPlantDeptId);
+    setIsSavingPlant(true);
+    try {
+      const kvaNum = parseFloat(newPlantKva) || 125;
+      const horoNum = parseFloat(newPlantHoro) || 0;
+      const intervalNum = parseFloat(newPlantInterval) || 200;
+      const lastServNum = parseFloat(newPlantLastService) || 0;
+      const catalogItem = GENERATOR_CATALOG[newPlantCatalogIdx] || GENERATOR_CATALOG[0];
+      const matchComp = companies.find(c => c.id === newPlantCompanyId);
+      const matchDept = departments.find(d => d.id === newPlantDeptId);
 
-    const newGen: Generator = {
-      id: `gen-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
-      name: newPlantName.trim(),
-      brand: newPlantBrand.trim() || catalogItem.brand,
-      model: newPlantModel.trim() || catalogItem.model,
-      capacityKva: kvaNum,
-      fuelType: newPlantFuel,
-      currentHours: Number(horoNum.toFixed(1)),
-      serviceIntervalHours: intervalNum,
-      lastServiceHours: Number(lastServNum.toFixed(1)),
-      location: newPlantLocation.trim() || 'Sala de Máquinas',
-      serialNumber: newPlantSerial.trim() || `GEN-${Date.now().toString().slice(-6)}`,
-      status: 'standby',
-      companyId: matchComp?.id,
-      companyName: matchComp?.name,
-      departmentId: matchDept?.id,
-      departmentName: matchDept?.name,
-      customImageUri: newPlantCustomImg.trim() || undefined,
-      catalogImageRes: catalogItem.imageRes,
-    };
+      const newGen: Generator = {
+        id: `gen-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+        name: newPlantName.trim(),
+        brand: newPlantBrand.trim() || catalogItem.brand,
+        model: newPlantModel.trim() || catalogItem.model,
+        capacityKva: kvaNum,
+        fuelType: newPlantFuel,
+        currentHours: Number(horoNum.toFixed(1)),
+        serviceIntervalHours: intervalNum,
+        lastServiceHours: Number(lastServNum.toFixed(1)),
+        location: newPlantLocation.trim() || 'Sala de Máquinas',
+        serialNumber: newPlantSerial.trim() || `GEN-${Date.now().toString().slice(-6)}`,
+        status: 'standby',
+        companyId: matchComp?.id,
+        companyName: matchComp?.name,
+        departmentId: matchDept?.id,
+        departmentName: matchDept?.name,
+        customImageUri: newPlantCustomImg.trim() || undefined,
+        catalogImageRes: catalogItem.imageRes,
+      };
 
-    await saveGenerator(newGen);
-    setShowAddPlantModal(false);
-    Alert.alert('Planta Registrada', `La planta "${newGen.name}" fue anexada exitosamente a la flota de monitoreo.`);
+      await saveGenerator(newGen);
+      setShowAddPlantModal(false);
+      Alert.alert('Planta Registrada', `La planta "${newGen.name}" fue anexada exitosamente a la flota de monitoreo.`);
+    } finally {
+      setIsSavingPlant(false);
+    }
   };
 
   // ==========================================
@@ -538,48 +545,53 @@ export const AdminDashboard: React.FC = () => {
   };
 
   const handleSavePlantEdits = async () => {
-    if (!editingPlant) return;
+    if (!editingPlant || isSavingPlant) return;
     if (!editPlantName.trim()) {
       Alert.alert('Nombre Requerido', 'Por favor ingresa un nombre para la planta eléctrica.');
       return;
     }
 
-    const kvaNum = parseFloat(editPlantKva) || editingPlant.capacityKva;
-    const horoNum = parseFloat(editPlantHoro);
-    const validHoro = isNaN(horoNum) ? editingPlant.currentHours : Number(horoNum.toFixed(1));
-    const intervalNum = parseFloat(editPlantInterval) || editingPlant.serviceIntervalHours;
-    const lastServNum = parseFloat(editPlantLastService);
-    const rawLastServ = isNaN(lastServNum) ? editingPlant.lastServiceHours : Number(lastServNum.toFixed(1));
-    // Proteger contra errores tipográficos donde el último servicio supere al horómetro actual
-    const validLastServ = (rawLastServ > validHoro) ? validHoro : rawLastServ;
-    const selectedCatalog = GENERATOR_CATALOG[editPlantCatalogIdx] || GENERATOR_CATALOG[0];
-    const matchComp = companies.find(c => c.id === editPlantCompanyId);
-    const matchDept = departments.find(d => d.id === editPlantDeptId);
+    setIsSavingPlant(true);
+    try {
+      const kvaNum = parseFloat(editPlantKva) || editingPlant.capacityKva;
+      const horoNum = parseFloat(editPlantHoro);
+      const validHoro = isNaN(horoNum) ? editingPlant.currentHours : Number(horoNum.toFixed(1));
+      const intervalNum = parseFloat(editPlantInterval) || editingPlant.serviceIntervalHours;
+      const lastServNum = parseFloat(editPlantLastService);
+      const rawLastServ = isNaN(lastServNum) ? editingPlant.lastServiceHours : Number(lastServNum.toFixed(1));
+      // Proteger contra errores tipográficos donde el último servicio supere al horómetro actual
+      const validLastServ = (rawLastServ > validHoro) ? validHoro : rawLastServ;
+      const selectedCatalog = GENERATOR_CATALOG[editPlantCatalogIdx] || GENERATOR_CATALOG[0];
+      const matchComp = companies.find(c => c.id === editPlantCompanyId);
+      const matchDept = departments.find(d => d.id === editPlantDeptId);
 
-    const updatedGen: Generator = {
-      ...editingPlant,
-      name: editPlantName.trim(),
-      brand: editPlantBrand.trim() || selectedCatalog.brand,
-      model: editPlantModel.trim() || selectedCatalog.model,
-      capacityKva: kvaNum,
-      fuelType: editPlantFuel,
-      currentHours: validHoro,
-      serviceIntervalHours: intervalNum,
-      lastServiceHours: validLastServ,
-      location: editPlantLocation.trim(),
-      status: editPlantStatus,
-      serialNumber: editPlantSerial.trim() || editingPlant.serialNumber,
-      companyId: matchComp?.id,
-      companyName: matchComp?.name,
-      departmentId: matchDept?.id,
-      departmentName: matchDept?.name,
-      customImageUri: editPlantCustomImg.trim() || undefined,
-      catalogImageRes: selectedCatalog.imageRes,
-    };
+      const updatedGen: Generator = {
+        ...editingPlant,
+        name: editPlantName.trim(),
+        brand: editPlantBrand.trim() || selectedCatalog.brand,
+        model: editPlantModel.trim() || selectedCatalog.model,
+        capacityKva: kvaNum,
+        fuelType: editPlantFuel,
+        currentHours: validHoro,
+        serviceIntervalHours: intervalNum,
+        lastServiceHours: validLastServ,
+        location: editPlantLocation.trim(),
+        status: editPlantStatus,
+        serialNumber: editPlantSerial.trim() || editingPlant.serialNumber,
+        companyId: matchComp?.id,
+        companyName: matchComp?.name,
+        departmentId: matchDept?.id,
+        departmentName: matchDept?.name,
+        customImageUri: editPlantCustomImg.trim() || undefined,
+        catalogImageRes: selectedCatalog.imageRes,
+      };
 
-    await saveGenerator(updatedGen);
-    setEditingPlant(null);
-    Alert.alert('Planta Actualizada', `Se guardaron exitosamente los cambios técnicos de "${updatedGen.name}".`);
+      await saveGenerator(updatedGen);
+      setEditingPlant(null);
+      Alert.alert('Planta Actualizada', `Se guardaron exitosamente los cambios técnicos de "${updatedGen.name}".`);
+    } finally {
+      setIsSavingPlant(false);
+    }
   };
 
   const handleDeletePlant = (gen: Generator) => {
@@ -3518,17 +3530,21 @@ export const AdminDashboard: React.FC = () => {
 
               <View style={{ flexDirection: 'row', gap: 10, marginLeft: 'auto' }}>
                 <TouchableOpacity 
-                  style={[styles.cancelBtn, { borderColor: textSecondary }]}
+                  style={[styles.cancelBtn, { borderColor: textSecondary, opacity: isSavingPlant ? 0.5 : 1 }]}
+                  disabled={isSavingPlant}
                   onPress={() => setEditingPlant(null)}
                 >
                   <Text style={{ fontFamily: F.semibold, color: textSecondary }}>Cancelar</Text>
                 </TouchableOpacity>
                 <TouchableOpacity 
-                  style={[styles.submitUserBtn, { backgroundColor: colors.primary, marginTop: 0 }]}
+                  style={[styles.submitUserBtn, { backgroundColor: colors.primary, marginTop: 0, opacity: isSavingPlant ? 0.65 : 1 }]}
+                  disabled={isSavingPlant}
                   onPress={handleSavePlantEdits}
                 >
                   <MaterialIcons name="save" size={17} color={isDark ? '#001136' : '#FFFFFF'} />
-                  <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF' }}>Guardar Cambios Técnicos</Text>
+                  <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF' }}>
+                    {isSavingPlant ? 'Guardando...' : 'Guardar Cambios Técnicos'}
+                  </Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -3807,17 +3823,21 @@ export const AdminDashboard: React.FC = () => {
             <View style={[styles.modalFooter, { borderTopColor: borderCol }]}>
               <View style={{ flexDirection: 'row', gap: 10, marginLeft: 'auto' }}>
                 <TouchableOpacity 
-                  style={[styles.cancelBtn, { borderColor: textSecondary }]}
+                  style={[styles.cancelBtn, { borderColor: textSecondary, opacity: isSavingPlant ? 0.5 : 1 }]}
+                  disabled={isSavingPlant}
                   onPress={() => setShowAddPlantModal(false)}
                 >
                   <Text style={{ fontFamily: F.semibold, color: textSecondary }}>Cancelar</Text>
                 </TouchableOpacity>
                 <TouchableOpacity 
-                  style={[styles.submitUserBtn, { backgroundColor: colors.primary, marginTop: 0 }]}
+                  style={[styles.submitUserBtn, { backgroundColor: colors.primary, marginTop: 0, opacity: isSavingPlant ? 0.65 : 1 }]}
+                  disabled={isSavingPlant}
                   onPress={handleCreatePlant}
                 >
                   <MaterialIcons name="add" size={17} color={isDark ? '#001136' : '#FFFFFF'} />
-                  <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF' }}>Guardar Planta</Text>
+                  <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF' }}>
+                    {isSavingPlant ? 'Guardando...' : 'Guardar Planta'}
+                  </Text>
                 </TouchableOpacity>
               </View>
             </View>

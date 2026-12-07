@@ -25,8 +25,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { Platform } from 'react-native';
 import { ENV } from '../constants/config';
+import { fetchWithTimeout, resolveBackendBase } from '../services/backendGateway';
 
-const SUPABASE_URL = ENV.SUPABASE_URL || process.env.EXPO_PUBLIC_SUPABASE_URL || '';
+const SUPABASE_URL = (ENV.SUPABASE_URL || process.env.EXPO_PUBLIC_SUPABASE_URL || '').replace(/\/+$/, '');
 const SUPABASE_ANON_KEY = ENV.SUPABASE_ANON_KEY || process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '';
 
 // Limpiar sesiones obsoletas de otros proyectos en localStorage de web para evitar 401
@@ -74,7 +75,39 @@ const safeStorage = {
   },
 };
 
+const edvResilientFetch: typeof fetch = async (input, init) => {
+  const urlStr =
+    typeof input === 'string'
+      ? input
+      : input instanceof URL
+        ? input.toString()
+        : (input as Request)?.url || '';
+
+  const restPrefix = SUPABASE_URL ? `${SUPABASE_URL}/rest/v1/` : '';
+  if (restPrefix && urlStr.startsWith(restPrefix)) {
+    const dbBase = await resolveBackendBase('db');
+    if (dbBase) {
+      const targetUrl = `${dbBase}/api/db/rest/v1/${urlStr.slice(restPrefix.length)}`;
+      if (typeof input === 'string' || input instanceof URL) {
+        return fetchWithTimeout(targetUrl, init, 15000);
+      }
+      const proxiedRequest = new Request(targetUrl, input);
+      return fetchWithTimeout(proxiedRequest, init, 15000);
+    }
+    return fetchWithTimeout(input, init, 12000);
+  }
+
+  if (SUPABASE_URL && urlStr.startsWith(`${SUPABASE_URL}/auth/v1/`)) {
+    return fetchWithTimeout(input, init, 10000);
+  }
+
+  return fetchWithTimeout(input, init, 15000);
+};
+
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  global: {
+    fetch: edvResilientFetch,
+  },
   auth: {
     storage: safeStorage,
     autoRefreshToken: true,

@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { CORS_HEADERS, sendJson, readJsonBody } = require('./httpHelpers');
 
 const ALLOWED_FOLDERS = new Set([
   'battery-reports',
@@ -86,54 +87,11 @@ function parseImageData(dataBase64, fallbackMime) {
   return { buffer, mime, ext };
 }
 
-function sendJson(res, statusCode, payload) {
-  res.writeHead(statusCode, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
-  });
-  res.end(JSON.stringify(payload));
-}
-
-function readJsonBody(req) {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks = [];
-    req.on('data', (chunk) => {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        reject(new Error('La imagen supera el límite máximo permitido (15 MB).'));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on('end', () => {
-      try {
-        const raw = Buffer.concat(chunks).toString('utf8');
-        resolve(raw ? JSON.parse(raw) : {});
-      } catch {
-        reject(new Error('JSON inválido en la solicitud de subida.'));
-      }
-    });
-    req.on('error', (err) => reject(err));
-  });
-}
-
-/**
- * Handles /api/uploads and /uploads/* requests.
- * Returns true if the request was handled, false otherwise.
- */
 async function handleMediaRequest(req, res) {
   const urlPath = (req.url || '/').split('?')[0];
 
   if (req.method === 'OPTIONS' && (urlPath.startsWith('/api/uploads') || urlPath.startsWith('/uploads/'))) {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-    });
+    res.writeHead(204, { ...CORS_HEADERS });
     res.end();
     return true;
   }
