@@ -4,6 +4,7 @@ import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { GeneratorSpecs, getGeneratorSpecs } from '../../data/specs';
 import { useTheme } from '../context/ThemeContext';
 import { useMyMoto } from '../context/MotoContext';
+import { resolveMediaUri } from '../../services/localMediaService';
 
 interface Props {
   visible: boolean;
@@ -28,7 +29,8 @@ export const TechnicalSheetModal: React.FC<Props> = ({ visible, onClose, myMoto:
     regular: 'Montserrat_400Regular',
   };
 
-  const imageSource = currentGen.catalogImageRes || (currentGen.imageUrl ? { uri: currentGen.imageUrl } : null);
+  const customImg = resolveMediaUri(currentGen.customImageUri || currentGen.imageUrl);
+  const imageSource = customImg ? { uri: customImg } : (currentGen.catalogImageRes || null);
 
   const SpecItem = ({ label, value, icon, color = colors.onSurface }: { label: string; value?: string; icon: string; color?: string }) => {
     if (!value) return null;

@@ -22,6 +22,7 @@ import {
   getVehicleServiceStatus,
 } from '../../constants/vehicleTelemetry';
 import { getVehicleSpecs } from '../../data/specs';
+import { resolveMediaUri } from '../../services/localMediaService';
 
 interface MotoInspectionModalProps {
   visible: boolean;
@@ -319,9 +320,8 @@ export const MotoInspectionModal: React.FC<MotoInspectionModalProps> = ({
 
   if (!targetVehicle) return null;
 
-  const imgSrc = targetVehicle.customImageUri || targetVehicle.imageUrl
-    ? { uri: targetVehicle.customImageUri || targetVehicle.imageUrl }
-    : targetVehicle.catalogImageRes;
+  const customVehUri = resolveMediaUri(targetVehicle.customImageUri || targetVehicle.imageUrl);
+  const imgSrc = customVehUri ? { uri: customVehUri } : targetVehicle.catalogImageRes;
 
   return (
     <Modal visible={visible} transparent={false} animationType="fade" onRequestClose={onClose}>

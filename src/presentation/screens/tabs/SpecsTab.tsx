@@ -4,6 +4,7 @@ import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '../../context/ThemeContext';
 import { useMyMoto } from '../../context/MotoContext';
 import { getGeneratorSpecs } from '../../../data/specs';
+import { resolveMediaUri } from '../../../services/localMediaService';
 
 interface SpecsTabProps {
   onNavigateToServices?: () => void;
@@ -83,7 +84,11 @@ export const SpecsTab: React.FC<SpecsTabProps> = ({ onNavigateToServices }) => {
       {(activeGenerator.customImageUri || activeGenerator.imageUrl || activeGenerator.catalogImageRes) && (
         <View style={[styles.imageCard, { backgroundColor: cardBg }]}>
           <Image 
-            source={activeGenerator.customImageUri || activeGenerator.imageUrl ? { uri: activeGenerator.customImageUri || activeGenerator.imageUrl } : activeGenerator.catalogImageRes} 
+            source={
+              (activeGenerator.customImageUri || activeGenerator.imageUrl)
+                ? { uri: resolveMediaUri(activeGenerator.customImageUri || activeGenerator.imageUrl) }
+                : activeGenerator.catalogImageRes
+            } 
             style={styles.image} 
             resizeMode="contain" 
           />

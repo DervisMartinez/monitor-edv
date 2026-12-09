@@ -26,6 +26,7 @@ import {
 } from '../../../constants/vehicleTelemetry';
 import { VehiclePlanningModal } from './VehiclePlanningModal';
 import { VehicleTechSheetModal } from './VehicleTechSheetModal';
+import { resolveMediaUri } from '../../../services/localMediaService';
 
 interface VehicleDashboardTabProps {
   onNavigateTab: (tab: 'vehicle' | 'services' | 'wallet' | 'history' | 'profile', component?: VehicleComponentType) => void;
@@ -170,9 +171,8 @@ export const VehicleDashboardTab: React.FC<VehicleDashboardTabProps> = ({
   const textPrimary = colors.onSurface;
   const textSecondary = colors.onSurfaceVariant;
   const statusMeta = STATUS_STYLE[activeVehicle.status] || STATUS_STYLE.operativo;
-  const heroSource = activeVehicle.customImageUri || activeVehicle.imageUrl
-    ? { uri: activeVehicle.customImageUri || activeVehicle.imageUrl }
-    : activeVehicle.catalogImageRes;
+  const customHeroUri = resolveMediaUri(activeVehicle.customImageUri || activeVehicle.imageUrl);
+  const heroSource = customHeroUri ? { uri: customHeroUri } : activeVehicle.catalogImageRes;
 
   return (
     <ScrollView

@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
 import { supabase } from '../../data/supabaseClient';
+import { verifyDbCredentials } from '../../services/backendGateway';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '../context/ThemeContext';
 import { useMyMoto, DEFAULT_APP_USERS } from '../context/MotoContext';
@@ -121,46 +122,68 @@ export const AuthScreen: React.FC<Props> = ({
         }
       }
 
-      // 2. Consulta al directorio corporativo en Supabase (app_users)
+      // 2. Verificación directa contra PostgreSQL (auth.users + app_users) y fallback directorio corporativo
       let matched: AppUser | null = null;
-      try {
-        const { data: dbUser } = await supabase
-          .from('app_users')
-          .select('*')
-          .ilike('email', cleanEmail)
-          .maybeSingle();
-
-        if (dbUser) {
-          let parsedGenIds: string[] = [];
-          if (Array.isArray(dbUser.assigned_generator_ids)) {
-            parsedGenIds = dbUser.assigned_generator_ids;
-          } else if (dbUser.assigned_generator_id) {
-            parsedGenIds = [dbUser.assigned_generator_id];
-          }
-          matched = {
-            id: dbUser.id,
-            email: dbUser.email,
-            fullName: dbUser.full_name,
-            role: dbUser.role as any,
-            password: dbUser.password || undefined,
-            assignedGeneratorId: dbUser.assigned_generator_id || parsedGenIds[0],
-            assignedGeneratorIds: parsedGenIds,
-            assignedGeneratorName: dbUser.assigned_generator_name,
-            companyId: dbUser.company_id,
-            companyName: dbUser.company_name,
-            departmentId: dbUser.department_id,
-            departmentName: dbUser.department_name,
-            dni: dbUser.dni,
-            phone: dbUser.phone,
-            bloodType: dbUser.blood_type,
-            licenseGrade: dbUser.license_grade,
-            emergencyContactName: dbUser.emergency_contact_name,
-            emergencyContactPhone: dbUser.emergency_contact_phone,
-            city: dbUser.city,
-          };
+      const mapDbUserRow = (dbUser: any): AppUser => {
+        let parsedGenIds: string[] = [];
+        if (Array.isArray(dbUser.assigned_generator_ids)) {
+          parsedGenIds = dbUser.assigned_generator_ids;
+        } else if (dbUser.assigned_generator_id) {
+          parsedGenIds = [dbUser.assigned_generator_id];
         }
-      } catch (dbErr) {
-        console.warn('[AuthScreen] Consulta app_users:', dbErr);
+        return {
+          id: dbUser.id,
+          email: dbUser.email,
+          fullName: dbUser.full_name,
+          role: dbUser.role as any,
+          password: dbUser.password || undefined,
+          assignedGeneratorId: dbUser.assigned_generator_id || parsedGenIds[0],
+          assignedGeneratorIds: parsedGenIds,
+          assignedGeneratorName: dbUser.assigned_generator_name,
+          companyId: dbUser.company_id,
+          companyName: dbUser.company_name,
+          departmentId: dbUser.department_id,
+          departmentName: dbUser.department_name,
+          dni: dbUser.dni,
+          phone: dbUser.phone,
+          bloodType: dbUser.blood_type,
+          licenseGrade: dbUser.license_grade,
+          emergencyContactName: dbUser.emergency_contact_name,
+          emergencyContactPhone: dbUser.emergency_contact_phone,
+          city: dbUser.city,
+        };
+      };
+
+      try {
+        const authCheck = await verifyDbCredentials(cleanEmail, cleanPass);
+        if (authCheck?.ok) {
+          if (authCheck.valid === false) {
+            throw new Error('Contraseña incorrecta.');
+          }
+          if (authCheck.user) {
+            matched = mapDbUserRow(authCheck.user);
+          }
+        }
+      } catch (authCheckErr: any) {
+        if (authCheckErr?.message === 'Contraseña incorrecta.') {
+          throw authCheckErr;
+        }
+      }
+
+      if (!matched) {
+        try {
+          const { data: dbUser } = await supabase
+            .from('app_users')
+            .select('*')
+            .ilike('email', cleanEmail)
+            .maybeSingle();
+
+          if (dbUser) {
+            matched = mapDbUserRow(dbUser);
+          }
+        } catch (dbErr) {
+          console.warn('[AuthScreen] Consulta app_users:', dbErr);
+        }
       }
 
       if (!matched) {

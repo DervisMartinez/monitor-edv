@@ -25,6 +25,7 @@ export const ProfileTab: React.FC = () => {
   const { 
     activeGenerator, 
     generators, 
+    userGenerators,
     selectGenerator, 
     deleteGenerator, 
     unassignGeneratorFromUser,
@@ -77,14 +78,8 @@ export const ProfileTab: React.FC = () => {
     Alert.alert('Ficha Actualizada', 'Tu información de piloto y contacto SOS fue sincronizada.');
   };
 
-  // Plantas asignadas al usuario: Superadmin ve toda la flota, operador ve las plantas a su cargo
-  const displayGenerators = useMemo(() => {
-    if (isSuperUser || !currentUser?.assignedGeneratorIds || currentUser.assignedGeneratorIds.length === 0) {
-      return generators;
-    }
-    const filtered = generators.filter(g => currentUser.assignedGeneratorIds?.includes(g.id));
-    return filtered.length > 0 ? filtered : generators;
-  }, [generators, isSuperUser, currentUser]);
+  // Plantas asignadas al usuario: usa exactamente el ámbito seguro calculado por MotoContext
+  const displayGenerators = userGenerators;
 
   const F = {
     extrabold: 'Montserrat_800ExtraBold',

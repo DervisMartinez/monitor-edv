@@ -36,7 +36,16 @@ const checkIsRecoveryInitial = () => {
 };
 
 export default function HomeScreen() {
-  const { myMoto, isLoaded, isAddingMoto, isAuthenticated } = useMyMoto();
+  const {
+    myMoto,
+    isLoaded,
+    isAddingMoto,
+    isAuthenticated,
+    isSuperUser,
+    hasAssignedVehicles,
+    inverters,
+    hasSyncedOnce,
+  } = useMyMoto();
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
 
@@ -186,7 +195,11 @@ export default function HomeScreen() {
     if (!isLoggedIn) {
       return <AuthScreen />;
     }
-    if (!myMoto || isAddingMoto) {
+    const hasAnyAsset = Boolean(myMoto || hasAssignedVehicles || inverters.length > 0);
+    if (isAddingMoto) {
+      return <SetupScreen />;
+    }
+    if (!hasAnyAsset && hasSyncedOnce && isSuperUser) {
       return <SetupScreen />;
     }
     return <MainApp />;

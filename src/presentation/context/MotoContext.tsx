@@ -31,7 +31,12 @@ import { CHARGE_MODE_META } from '../../constants/inverterBattery';
 import { GENERATOR_CATALOG } from '../../data/catalog';
 import { MOTO_CATALOG, CAR_CATALOG, ALL_VEHICLE_CATALOG } from '../../data/vehicleCatalog';
 import { supabase } from '../../data/supabaseClient';
-import { fetchDbSyncBundle } from '../../services/backendGateway';
+import {
+  fetchDbSyncBundle,
+  fetchDbVersion,
+  resolveBackendBase,
+  subscribeDbEvents,
+} from '../../services/backendGateway';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Initial Companies
@@ -544,6 +549,8 @@ export interface GeneratorContextType {
   userGenerators: Generator[];
   isSuperUser: boolean;
   isAuthenticated: boolean;
+  hasSyncedOnce: boolean;
+  syncNow: () => Promise<void>;
 
   // Companies & Departments
   companies: Company[];
@@ -661,6 +668,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
   const [inverters, setInverters] = useState<InverterSystem[]>([]);
   const [batteryReports, setBatteryReports] = useState<BatteryPercentageReport[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [hasSyncedOnce, setHasSyncedOnce] = useState(false);
   const [isAddingMoto, setIsAddingMoto] = useState(false);
   const [sessionUser, setSessionUser] = useState<any>(null);
 
@@ -671,10 +679,12 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     const matched = appUsers.find(u => u.email.toLowerCase() === email);
 
     let assignedIds: string[] = [];
-    if (matched?.assignedGeneratorIds && matched.assignedGeneratorIds.length > 0) {
-      assignedIds = matched.assignedGeneratorIds;
-    } else if (matched?.assignedGeneratorId) {
-      assignedIds = [matched.assignedGeneratorId];
+    if (matched) {
+      if (matched.assignedGeneratorIds && matched.assignedGeneratorIds.length > 0) {
+        assignedIds = matched.assignedGeneratorIds;
+      } else if (matched.assignedGeneratorId) {
+        assignedIds = [matched.assignedGeneratorId];
+      }
     } else if (Array.isArray(sessionUser?.user_metadata?.assigned_generator_ids) && sessionUser.user_metadata.assigned_generator_ids.length > 0) {
       assignedIds = sessionUser.user_metadata.assigned_generator_ids;
     } else if (sessionUser?.user_metadata?.assigned_generator) {
@@ -775,12 +785,21 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
   const pendingSyncRef = useRef(false);
   const syncDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSyncHashesRef = useRef<Record<string, string>>({});
+  const lastDbVersionRef = useRef<number | null>(null);
 
   const scheduleSync = (delayMs = 250) => {
     if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
     syncDebounceRef.current = setTimeout(() => {
       syncFromSupabase();
     }, delayMs);
+  };
+
+  const handleDbMutationResult = (res: { error?: any } | null | undefined, label: string) => {
+    if (res?.error) {
+      console.warn(`[Sync ${label}]`, res.error?.message || res.error);
+    } else {
+      scheduleSync(150);
+    }
   };
 
   // Sincronizar automáticamente la planta activa con alguna de las asignadas al operador/técnico
@@ -991,35 +1010,64 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     };
   }, []);
 
-  // Sincronización en vivo con Supabase + Realtime SOLO cuando hay sesión activa (evita peticiones pre-login en AuthScreen)
+  // Sincronización en vivo App <-> Panel Web: SSE instantáneo + chequeo ligero de versión (4s) + fallback Supabase
   useEffect(() => {
     if (!sessionUser) return;
 
+    let cancelled = false;
+    let liveChannel: any = null;
+    let unsubscribeSse: (() => void) | null = null;
+    let versionTimer: ReturnType<typeof setInterval> | null = null;
+    let safetySyncTimer: ReturnType<typeof setInterval> | null = null;
+
+    resolveBackendBase('media').catch(() => {});
     syncFromSupabase();
 
-    const channelName = `edv-live-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
-    const liveChannel = supabase.channel(channelName)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'generators' }, () => scheduleSync(250))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'horometer_logs' }, () => scheduleSync(250))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'power_outages' }, () => scheduleSync(250))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'generator_services' }, () => scheduleSync(250))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_users' }, () => scheduleSync(250))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'companies' }, () => scheduleSync(250))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'departments' }, () => scheduleSync(250))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicles' }, () => scheduleSync(250))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_services' }, () => scheduleSync(250))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_odometer_logs' }, () => scheduleSync(250))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_documents' }, () => scheduleSync(250))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'inverter_systems' }, () => scheduleSync(250))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'battery_percentage_reports' }, () => scheduleSync(250))
-      .subscribe();
+    resolveBackendBase('db').then((dbBase) => {
+      if (cancelled) return;
+      if (dbBase) {
+        unsubscribeSse = subscribeDbEvents((ev) => {
+          if (typeof ev.version === 'number' && ev.version !== lastDbVersionRef.current) {
+            scheduleSync(80);
+          }
+        });
 
-    const pollInterval = setInterval(() => {
-      scheduleSync(50);
-    }, 15000);
+        versionTimer = setInterval(async () => {
+          const remote = await fetchDbVersion();
+          if (remote && remote.version !== lastDbVersionRef.current) {
+            scheduleSync(50);
+          }
+        }, 4000);
+
+        safetySyncTimer = setInterval(() => {
+          scheduleSync(50);
+        }, 45000);
+      } else {
+        const channelName = `edv-live-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+        liveChannel = supabase.channel(channelName)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'generators' }, () => scheduleSync(250))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'horometer_logs' }, () => scheduleSync(250))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'power_outages' }, () => scheduleSync(250))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'generator_services' }, () => scheduleSync(250))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'app_users' }, () => scheduleSync(250))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'companies' }, () => scheduleSync(250))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'departments' }, () => scheduleSync(250))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicles' }, () => scheduleSync(250))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_services' }, () => scheduleSync(250))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_odometer_logs' }, () => scheduleSync(250))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_documents' }, () => scheduleSync(250))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'inverter_systems' }, () => scheduleSync(250))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'battery_percentage_reports' }, () => scheduleSync(250))
+          .subscribe();
+
+        safetySyncTimer = setInterval(() => {
+          scheduleSync(50);
+        }, 15000);
+      }
+    });
 
     const handleFocus = () => {
-      scheduleSync(150);
+      scheduleSync(120);
     };
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
@@ -1033,9 +1081,12 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     }
 
     return () => {
+      cancelled = true;
       if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
-      supabase.removeChannel(liveChannel);
-      clearInterval(pollInterval);
+      if (unsubscribeSse) unsubscribeSse();
+      if (liveChannel) supabase.removeChannel(liveChannel);
+      if (versionTimer) clearInterval(versionTimer);
+      if (safetySyncTimer) clearInterval(safetySyncTimer);
       appStateSub.remove();
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
         window.removeEventListener('focus', handleFocus);
@@ -1092,6 +1143,9 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
 
     try {
       const bulkBundle = await fetchDbSyncBundle();
+      if (typeof bulkBundle?.version === 'number') {
+        lastDbVersionRef.current = bulkBundle.version;
+      }
       const [
         gensRes,
         logsRes,
@@ -1483,6 +1537,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     } catch (err) {
       console.warn('Supabase real-data sync error:', err);
     } finally {
+      setHasSyncedOnce(true);
       isSyncingRef.current = false;
       if (pendingSyncRef.current) {
         pendingSyncRef.current = false;
@@ -1556,14 +1611,15 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     await persistCompanies(updated);
 
     try {
-      await supabase.from('companies').upsert([{
+      const res = await supabase.from('companies').upsert([{
         id: company.id,
         name: company.name,
         description: company.description || null,
         image_url: company.imageUrl || null,
       }]);
+      handleDbMutationResult(res, 'saveCompany');
     } catch (err) {
-      console.warn('Error saving company in Supabase:', err);
+      console.warn('Error saving company in database:', err);
     }
   };
 
@@ -1571,13 +1627,14 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     const updated = companies.filter(c => c.id !== id);
     await persistCompanies(updated);
     try {
-      await supabase.from('companies').delete().eq('id', id);
+      const res = await supabase.from('companies').delete().eq('id', id);
+      handleDbMutationResult(res, 'deleteCompany');
     } catch (err) {
-      console.warn('Error deleting company from Supabase:', err);
+      console.warn('Error deleting company from database:', err);
     }
   };
 
-  // Department Operations (Persisted in Supabase & Storage)
+  // Department Operations (Persisted in Database & Storage)
   const saveDepartment = async (dept: Department) => {
     const exists = departments.some(d => d.id === dept.id);
     const updated = exists 
@@ -1586,15 +1643,16 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     await persistDepartments(updated);
 
     try {
-      await supabase.from('departments').upsert([{
+      const res = await supabase.from('departments').upsert([{
         id: dept.id,
         company_id: dept.companyId || null,
         name: dept.name,
         description: dept.description || null,
         image_url: dept.imageUrl || null,
       }]);
+      handleDbMutationResult(res, 'saveDepartment');
     } catch (err) {
-      console.warn('Error saving department in Supabase:', err);
+      console.warn('Error saving department in database:', err);
     }
   };
 
@@ -1602,9 +1660,10 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     const updated = departments.filter(d => d.id !== id);
     await persistDepartments(updated);
     try {
-      await supabase.from('departments').delete().eq('id', id);
+      const res = await supabase.from('departments').delete().eq('id', id);
+      handleDbMutationResult(res, 'deleteDepartment');
     } catch (err) {
-      console.warn('Error deleting department from Supabase:', err);
+      console.warn('Error deleting department from database:', err);
     }
   };
 
@@ -1647,24 +1706,26 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     const updatedLogs = [newRecord, ...horometerLogs];
     await persistHorometerLogs(updatedLogs);
 
-    // Save to Supabase
+    // Save to Database
     try {
-      await supabase.from('horometer_logs').insert([{
-        id: newRecord.id,
-        generator_id: activeGenerator.id,
-        user_id: currentUser.id,
-        user_email: `${currentUser.fullName} <${currentUser.email}>`,
-        hours: newRecord.hours,
-        delta_hours: newRecord.deltaHours,
-        date: newRecord.date,
-        notes: newRecord.notes,
-      }]);
-
-      await supabase.from('generators').update({
-        current_hours: newRecord.hours,
-      }).eq('id', activeGenerator.id);
+      const [logRes, genRes] = await Promise.all([
+        supabase.from('horometer_logs').insert([{
+          id: newRecord.id,
+          generator_id: activeGenerator.id,
+          user_id: currentUser.id,
+          user_email: `${currentUser.fullName} <${currentUser.email}>`,
+          hours: newRecord.hours,
+          delta_hours: newRecord.deltaHours,
+          date: newRecord.date,
+          notes: newRecord.notes,
+        }]),
+        supabase.from('generators').update({
+          current_hours: newRecord.hours,
+        }).eq('id', activeGenerator.id),
+      ]);
+      handleDbMutationResult(logRes.error ? logRes : genRes, 'updateHorometer');
     } catch (err) {
-      console.warn('Error syncing horometer to Supabase:', err);
+      console.warn('Error syncing horometer to database:', err);
     }
 
     return { success: true, delta };
@@ -1938,7 +1999,8 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     const updated = outages.filter(o => o.id !== id);
     await persistOutages(updated);
     try {
-      await supabase.from('power_outages').delete().eq('id', id);
+      const res = await supabase.from('power_outages').delete().eq('id', id);
+      handleDbMutationResult(res, 'deleteOutage');
     } catch {}
   };
 
@@ -1962,7 +2024,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     }
 
     try {
-      await supabase.from('generator_services').insert([{
+      const res = await supabase.from('generator_services').insert([{
         id: newService.id,
         generator_id: newService.generatorId,
         user_id: newService.userId,
@@ -1973,6 +2035,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         performed_by: newService.performedBy,
         notes: newService.notes,
       }]);
+      handleDbMutationResult(res, 'addService');
     } catch {}
   };
 
@@ -1980,7 +2043,8 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     const updated = services.filter(s => s.id !== id);
     await persistServices(updated);
     try {
-      await supabase.from('generator_services').delete().eq('id', id);
+      const res = await supabase.from('generator_services').delete().eq('id', id);
+      handleDbMutationResult(res, 'deleteService');
     } catch {}
   };
 
@@ -2008,17 +2072,17 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
       return { success: false, error: 'Ya existe un usuario registrado con este correo' };
     }
 
-    const genIds = (userData.assignedGeneratorIds && userData.assignedGeneratorIds.length > 0)
+    const genIds = Array.isArray(userData.assignedGeneratorIds)
       ? userData.assignedGeneratorIds
-      : (userData.assignedGeneratorId ? [userData.assignedGeneratorId] : (activeGenerator ? [activeGenerator.id] : []));
+      : (userData.assignedGeneratorId ? [userData.assignedGeneratorId] : []);
     
     const assignedGens = generators.filter(g => genIds.includes(g.id));
     const genNames = assignedGens.map(g => g.name);
-    const primaryGenId = genIds[0] || userData.assignedGeneratorId || activeGenerator?.id;
-    const targetGen = assignedGens[0] || generators.find(g => g.id === primaryGenId) || activeGenerator;
+    const primaryGenId = genIds[0] || userData.assignedGeneratorId || undefined;
+    const targetGen = assignedGens[0] || (primaryGenId ? generators.find(g => g.id === primaryGenId) : undefined);
     const targetComp = companies.find(c => c.id === (userData.companyId || targetGen?.companyId));
     const targetDept = departments.find(d => d.id === (userData.departmentId || targetGen?.departmentId));
-    const combinedNames = genNames.join(', ') || userData.assignedGeneratorName || targetGen?.name || 'Planta Principal Sede Central';
+    const combinedNames = genNames.join(', ') || userData.assignedGeneratorName || targetGen?.name || 'Sin Asignar';
 
     const newUser: AppUser = {
       id: `usr-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
@@ -2092,6 +2156,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           await persistAppUsers([newUser, ...appUsers]);
         }
       }
+      scheduleSync(150);
     } catch (err) {
       console.warn('Error saving app user:', err);
     }
@@ -2154,25 +2219,57 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
       if (resolvedUpdates.city !== undefined) dbUpdates.city = resolvedUpdates.city || null;
 
       if (Object.keys(dbUpdates).length > 0) {
-        await supabase.from('app_users').update(dbUpdates).eq('id', id);
+        const res = await supabase.from('app_users').update(dbUpdates).eq('id', id);
+        handleDbMutationResult(res, 'updateAppUser');
       }
 
-      // Sincronizar datos del conductor hacia los vehículos que tenga asignados
+      // Sincronizar datos del conductor hacia los vehículos que tenga asignados (local + nube)
       const driverVehicleUpdates: any = {};
-      if (resolvedUpdates.fullName !== undefined) driverVehicleUpdates.assigned_user_name = resolvedUpdates.fullName;
-      if (resolvedUpdates.dni !== undefined) driverVehicleUpdates.driver_dni = resolvedUpdates.dni || null;
-      if (resolvedUpdates.phone !== undefined) driverVehicleUpdates.driver_phone = resolvedUpdates.phone || null;
-      if (resolvedUpdates.bloodType !== undefined) driverVehicleUpdates.driver_blood_type = resolvedUpdates.bloodType || null;
-      if (resolvedUpdates.licenseGrade !== undefined) driverVehicleUpdates.driver_license_grade = resolvedUpdates.licenseGrade || null;
-      if (resolvedUpdates.emergencyContactName !== undefined) driverVehicleUpdates.driver_emergency_contact = resolvedUpdates.emergencyContactName || null;
-      if (resolvedUpdates.emergencyContactPhone !== undefined) driverVehicleUpdates.driver_emergency_phone = resolvedUpdates.emergencyContactPhone || null;
-      if (resolvedUpdates.city !== undefined) driverVehicleUpdates.driver_city = resolvedUpdates.city || null;
+      const localVehicleUpdates: Partial<Vehicle> = {};
+      if (resolvedUpdates.fullName !== undefined) {
+        driverVehicleUpdates.assigned_user_name = resolvedUpdates.fullName;
+        localVehicleUpdates.assignedUserName = resolvedUpdates.fullName;
+      }
+      if (resolvedUpdates.dni !== undefined) {
+        driverVehicleUpdates.driver_dni = resolvedUpdates.dni || null;
+        localVehicleUpdates.driverDni = resolvedUpdates.dni || undefined;
+      }
+      if (resolvedUpdates.phone !== undefined) {
+        driverVehicleUpdates.driver_phone = resolvedUpdates.phone || null;
+        localVehicleUpdates.driverPhone = resolvedUpdates.phone || undefined;
+      }
+      if (resolvedUpdates.bloodType !== undefined) {
+        driverVehicleUpdates.driver_blood_type = resolvedUpdates.bloodType || null;
+        localVehicleUpdates.driverBloodType = resolvedUpdates.bloodType || undefined;
+      }
+      if (resolvedUpdates.licenseGrade !== undefined) {
+        driverVehicleUpdates.driver_license_grade = resolvedUpdates.licenseGrade || null;
+        localVehicleUpdates.driverLicenseGrade = resolvedUpdates.licenseGrade || undefined;
+      }
+      if (resolvedUpdates.emergencyContactName !== undefined) {
+        driverVehicleUpdates.driver_emergency_contact = resolvedUpdates.emergencyContactName || null;
+        localVehicleUpdates.driverEmergencyContact = resolvedUpdates.emergencyContactName || undefined;
+      }
+      if (resolvedUpdates.emergencyContactPhone !== undefined) {
+        driverVehicleUpdates.driver_emergency_phone = resolvedUpdates.emergencyContactPhone || null;
+        localVehicleUpdates.driverEmergencyPhone = resolvedUpdates.emergencyContactPhone || undefined;
+      }
+      if (resolvedUpdates.city !== undefined) {
+        driverVehicleUpdates.driver_city = resolvedUpdates.city || null;
+        localVehicleUpdates.driverCity = resolvedUpdates.city || undefined;
+      }
 
       if (Object.keys(driverVehicleUpdates).length > 0) {
-        await supabase.from('vehicles').update(driverVehicleUpdates).eq('assigned_user_id', id);
+        if (vehicles.some(v => v.assignedUserId === id)) {
+          await persistVehicles(
+            vehicles.map(v => (v.assignedUserId === id ? { ...v, ...localVehicleUpdates } : v))
+          );
+        }
+        const vRes = await supabase.from('vehicles').update(driverVehicleUpdates).eq('assigned_user_id', id);
+        handleDbMutationResult(vRes, 'updateAppUser.vehicles');
       }
     } catch (err) {
-      console.warn('Error updating app_user in Supabase:', err);
+      console.warn('Error updating app_user in database:', err);
     }
   };
 
@@ -2201,9 +2298,10 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     const updated = appUsers.filter(u => u.id !== id);
     await persistAppUsers(updated);
     try {
-      await supabase.from('app_users').delete().eq('id', id);
+      const res = await supabase.from('app_users').delete().eq('id', id);
+      handleDbMutationResult(res, 'deleteAppUser');
     } catch (err) {
-      console.warn('Error deleting app_user from Supabase:', err);
+      console.warn('Error deleting app_user from database:', err);
     }
   };
 
@@ -2254,10 +2352,8 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         department_name: completeGen.departmentName || null,
         custom_image_uri: completeGen.customImageUri || null,
       };
-      const { error: upsertErr } = await supabase.from('generators').upsert([payload]);
-      if (upsertErr) {
-        console.warn('Error saving generator in database:', upsertErr.message);
-      }
+      const upsertRes = await supabase.from('generators').upsert([payload]);
+      handleDbMutationResult(upsertRes, 'saveGenerator');
     } catch (err) {
       console.warn('Error saving generator in database:', err);
     }
@@ -2295,10 +2391,11 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
       if (updates.customImageUri !== undefined) dbUpdates.custom_image_uri = updates.customImageUri || null;
 
       if (Object.keys(dbUpdates).length > 0) {
-        await supabase.from('generators').update(dbUpdates).eq('id', targetGenId);
+        const res = await supabase.from('generators').update(dbUpdates).eq('id', targetGenId);
+        handleDbMutationResult(res, 'updateGenerator');
       }
     } catch (err) {
-      console.warn('Error updating generator in Supabase:', err);
+      console.warn('Error updating generator in database:', err);
     }
   };
 
@@ -2466,7 +2563,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     await persistVehicles(updated);
 
     try {
-      await supabase.from('vehicles').upsert([{
+      const res = await supabase.from('vehicles').upsert([{
         id: enrichedVehicle.id,
         name: enrichedVehicle.name || null,
         brand: enrichedVehicle.brand,
@@ -2497,8 +2594,9 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         notes: enrichedVehicle.notes || null,
         is_from_agency: Boolean(enrichedVehicle.isFromAgency),
       }]);
+      handleDbMutationResult(res, 'saveVehicle');
     } catch (err) {
-      console.warn('Error saving vehicle in Supabase:', err);
+      console.warn('Error saving vehicle in database:', err);
     }
   };
 
@@ -2563,10 +2661,11 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
       if (resolvedUpdates.isFromAgency !== undefined) dbUpdates.is_from_agency = Boolean(resolvedUpdates.isFromAgency);
 
       if (Object.keys(dbUpdates).length > 0) {
-        await supabase.from('vehicles').update(dbUpdates).eq('id', id);
+        const res = await supabase.from('vehicles').update(dbUpdates).eq('id', id);
+        handleDbMutationResult(res, 'updateVehicle');
       }
     } catch (err) {
-      console.warn('Error updating vehicle in Supabase:', err);
+      console.warn('Error updating vehicle in database:', err);
     }
   };
 
@@ -2581,12 +2680,15 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     await persistVehicleDocuments(updatedDocs);
 
     try {
-      await supabase.from('vehicle_services').delete().eq('vehicle_id', id);
-      await supabase.from('vehicle_odometer_logs').delete().eq('vehicle_id', id);
-      await supabase.from('vehicle_documents').delete().eq('vehicle_id', id);
-      await supabase.from('vehicles').delete().eq('id', id);
+      await Promise.allSettled([
+        supabase.from('vehicle_services').delete().eq('vehicle_id', id),
+        supabase.from('vehicle_odometer_logs').delete().eq('vehicle_id', id),
+        supabase.from('vehicle_documents').delete().eq('vehicle_id', id),
+      ]);
+      const delRes = await supabase.from('vehicles').delete().eq('id', id);
+      handleDbMutationResult(delRes, 'deleteVehicle');
     } catch (err) {
-      console.warn('Error deleting vehicle in Supabase:', err);
+      console.warn('Error deleting vehicle in database:', err);
     }
     return { success: true };
   };
@@ -2599,7 +2701,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     await persistVehicleDocuments(updated);
 
     try {
-      await supabase.from('vehicle_documents').upsert([{
+      const res = await supabase.from('vehicle_documents').upsert([{
         id: doc.id,
         vehicle_id: doc.vehicleId,
         user_id: doc.userId || currentUser.id || null,
@@ -2613,8 +2715,9 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         image_url: doc.imageUrl || null,
         notes: doc.notes || null,
       }]);
+      handleDbMutationResult(res, 'saveVehicleDocument');
     } catch (err) {
-      console.warn('Error saving vehicle_document in Supabase:', err);
+      console.warn('Error saving vehicle_document in database:', err);
     }
   };
 
@@ -2635,10 +2738,11 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
       if (updates.driverName !== undefined) dbUpdates.driver_name = updates.driverName || null;
 
       if (Object.keys(dbUpdates).length > 0) {
-        await supabase.from('vehicle_documents').update(dbUpdates).eq('id', id);
+        const res = await supabase.from('vehicle_documents').update(dbUpdates).eq('id', id);
+        handleDbMutationResult(res, 'updateVehicleDocument');
       }
     } catch (err) {
-      console.warn('Error updating vehicle_document in Supabase:', err);
+      console.warn('Error updating vehicle_document in database:', err);
     }
   };
 
@@ -2646,9 +2750,10 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     const updated = vehicleDocuments.filter(d => d.id !== id);
     await persistVehicleDocuments(updated);
     try {
-      await supabase.from('vehicle_documents').delete().eq('id', id);
+      const res = await supabase.from('vehicle_documents').delete().eq('id', id);
+      handleDbMutationResult(res, 'deleteVehicleDocument');
     } catch (err) {
-      console.warn('Error deleting vehicle_document in Supabase:', err);
+      console.warn('Error deleting vehicle_document in database:', err);
     }
   };
 
@@ -2671,7 +2776,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     }
 
     try {
-      await supabase.from('vehicle_services').insert([{
+      const res = await supabase.from('vehicle_services').insert([{
         id: newService.id,
         vehicle_id: newService.vehicleId,
         user_id: newService.userId || null,
@@ -2685,8 +2790,9 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         performed_by: newService.performedBy || null,
         is_agency: Boolean(newService.isAgency),
       }]);
+      handleDbMutationResult(res, 'addVehicleService');
     } catch (err) {
-      console.warn('Error saving vehicle service in Supabase:', err);
+      console.warn('Error saving vehicle service in database:', err);
     }
   };
 
@@ -2694,9 +2800,10 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     const updated = vehicleServices.filter(s => s.id !== id);
     await persistVehicleServices(updated);
     try {
-      await supabase.from('vehicle_services').delete().eq('id', id);
+      const res = await supabase.from('vehicle_services').delete().eq('id', id);
+      handleDbMutationResult(res, 'deleteVehicleService');
     } catch (err) {
-      console.warn('Error deleting vehicle service in Supabase:', err);
+      console.warn('Error deleting vehicle service in database:', err);
     }
   };
 
@@ -2723,7 +2830,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     }
 
     try {
-      await supabase.from('vehicle_odometer_logs').insert([{
+      const res = await supabase.from('vehicle_odometer_logs').insert([{
         id: newRecord.id,
         vehicle_id: newRecord.vehicleId,
         user_id: newRecord.userId || null,
@@ -2733,8 +2840,9 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         date: newRecord.date,
         notes: newRecord.notes || null,
       }]);
+      handleDbMutationResult(res, 'addVehicleOdometer');
     } catch (err) {
-      console.warn('Error saving vehicle odometer log in Supabase:', err);
+      console.warn('Error saving vehicle odometer log in database:', err);
     }
 
     return { success: true, delta };
@@ -2765,7 +2873,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     await persistInverters(updated);
 
     try {
-      await supabase.from('inverter_systems').upsert([
+      const res = await supabase.from('inverter_systems').upsert([
         {
           id: inverter.id,
           name: inverter.name,
@@ -2797,8 +2905,9 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           notes: inverter.notes || null,
         },
       ]);
+      handleDbMutationResult(res, 'saveInverter');
     } catch (err) {
-      console.warn('Error saving inverter_system in Supabase:', err);
+      console.warn('Error saving inverter_system in database:', err);
     }
   };
 
@@ -2837,10 +2946,11 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
       if (updates.notes !== undefined) dbUpdates.notes = updates.notes || null;
 
       if (Object.keys(dbUpdates).length > 0) {
-        await supabase.from('inverter_systems').update(dbUpdates).eq('id', id);
+        const res = await supabase.from('inverter_systems').update(dbUpdates).eq('id', id);
+        handleDbMutationResult(res, 'updateInverter');
       }
     } catch (err) {
-      console.warn('Error updating inverter_system in Supabase:', err);
+      console.warn('Error updating inverter_system in database:', err);
     }
   };
 
@@ -2852,9 +2962,10 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
 
     try {
       await supabase.from('battery_percentage_reports').delete().eq('inverter_id', id);
-      await supabase.from('inverter_systems').delete().eq('id', id);
+      const delRes = await supabase.from('inverter_systems').delete().eq('id', id);
+      handleDbMutationResult(delRes, 'deleteInverter');
     } catch (err: any) {
-      console.warn('Error deleting inverter_system in Supabase:', err);
+      console.warn('Error deleting inverter_system in database:', err);
       return { success: true, error: err?.message };
     }
     return { success: true };
@@ -2915,7 +3026,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     await syncInverterSnapshotFromReports(newReport.inverterId, updatedReports);
 
     try {
-      await supabase.from('battery_percentage_reports').insert([
+      const res = await supabase.from('battery_percentage_reports').insert([
         {
           id: newReport.id,
           inverter_id: newReport.inverterId,
@@ -2941,8 +3052,9 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           notes: newReport.notes || null,
         },
       ]);
+      handleDbMutationResult(res, 'addBatteryReport');
     } catch (err) {
-      console.warn('Error inserting battery_percentage_report in Supabase:', err);
+      console.warn('Error inserting battery_percentage_report in database:', err);
     }
 
     return newReport;
@@ -2978,10 +3090,11 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
       if (updates.notes !== undefined) dbUpdates.notes = updates.notes || null;
 
       if (Object.keys(dbUpdates).length > 0) {
-        await supabase.from('battery_percentage_reports').update(dbUpdates).eq('id', id);
+        const res = await supabase.from('battery_percentage_reports').update(dbUpdates).eq('id', id);
+        handleDbMutationResult(res, 'updateBatteryReport');
       }
     } catch (err) {
-      console.warn('Error updating battery_percentage_report in Supabase:', err);
+      console.warn('Error updating battery_percentage_report in database:', err);
     }
   };
 
@@ -2995,9 +3108,10 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     }
 
     try {
-      await supabase.from('battery_percentage_reports').delete().eq('id', id);
+      const res = await supabase.from('battery_percentage_reports').delete().eq('id', id);
+      handleDbMutationResult(res, 'deleteBatteryReport');
     } catch (err) {
-      console.warn('Error deleting battery_percentage_report in Supabase:', err);
+      console.warn('Error deleting battery_percentage_report in database:', err);
     }
   };
 
@@ -3047,6 +3161,8 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         userGenerators,
         isSuperUser,
         isAuthenticated: Boolean(sessionUser),
+        hasSyncedOnce,
+        syncNow: syncFromSupabase,
 
         selectGenerator,
         selectMoto: selectGenerator,

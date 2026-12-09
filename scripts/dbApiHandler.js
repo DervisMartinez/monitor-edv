@@ -362,6 +362,63 @@ async function fetchAllTablesSingleQuery(pool) {
 }
 
 let lastDbHealthyAt = 0;
+let mutationSeq = {
+  version: Date.now(),
+  table: null,
+  at: new Date().toISOString(),
+};
+const sseClients = new Set();
+
+function bumpMutationVersion(table) {
+  mutationSeq = {
+    version: mutationSeq.version + 1,
+    table: table || null,
+    at: new Date().toISOString(),
+  };
+  const payload = `event: db_change\ndata: ${JSON.stringify(mutationSeq)}\n\n`;
+  for (const clientRes of Array.from(sseClients)) {
+    try {
+      if (!clientRes.writableEnded && !clientRes.destroyed) {
+        clientRes.write(payload);
+      } else {
+        sseClients.delete(clientRes);
+      }
+    } catch {
+      sseClients.delete(clientRes);
+    }
+  }
+}
+
+function handleEventsStream(req, res) {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+    ...CORS_HEADERS,
+  });
+  res.write(`event: connected\ndata: ${JSON.stringify(mutationSeq)}\n\n`);
+  sseClients.add(res);
+
+  const keepAlive = setInterval(() => {
+    try {
+      if (!res.writableEnded && !res.destroyed) {
+        res.write(': ping\n\n');
+      } else {
+        clearInterval(keepAlive);
+        sseClients.delete(res);
+      }
+    } catch {
+      clearInterval(keepAlive);
+      sseClients.delete(res);
+    }
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(keepAlive);
+    sseClients.delete(res);
+  });
+}
 
 async function handleHealth(res, searchParams) {
   const pool = getDbPool();
@@ -389,6 +446,7 @@ async function handleHealth(res, searchParams) {
     dbConnected,
     dbError,
     cacheAvailable: Boolean(cached),
+    version: mutationSeq.version,
     latencyMs: Date.now() - started,
   });
 }
@@ -407,6 +465,7 @@ async function handleBulkSync(res) {
     sendJson(res, 200, {
       ok: true,
       source: 'postgresql',
+      version: mutationSeq.version,
       syncedAt: new Date().toISOString(),
       tables,
     });
@@ -542,6 +601,7 @@ async function handleRestInsert(req, res, table, searchParams) {
       if (r.rows[0]) inserted.push(r.rows[0]);
     }
     await client.query('COMMIT');
+    bumpMutationVersion(table);
 
     if (wantsRepresentation(req)) {
       if (wantsSingleObject(req)) {
@@ -604,6 +664,7 @@ async function handleRestUpdate(req, res, table, searchParams) {
   const sql = `UPDATE public.${quoteIdent(table)} SET ${setClauses.join(', ')} ${where.sql} RETURNING *`;
   try {
     const r = await pool.query(sql, [...values, ...where.values]);
+    bumpMutationVersion(table);
     if (wantsRepresentation(req)) {
       sendJson(res, 200, wantsSingleObject(req) ? (r.rows[0] || null) : r.rows);
     } else {
@@ -635,6 +696,7 @@ async function handleRestDelete(req, res, table, searchParams) {
   const sql = `DELETE FROM public.${quoteIdent(table)} ${where.sql} RETURNING *`;
   try {
     const r = await pool.query(sql, where.values);
+    bumpMutationVersion(table);
     if (wantsRepresentation(req)) {
       sendJson(res, 200, r.rows);
     } else {
@@ -679,12 +741,52 @@ async function handleRpcCall(req, res, fnName) {
       'SELECT public.admin_create_or_update_user($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) AS result',
       params
     );
+    bumpMutationVersion('app_users');
     sendJson(res, 200, r.rows[0]?.result || { success: true });
   } catch (err) {
     sendJson(res, 400, {
       code: err?.code || 'PG_RPC_ERROR',
       message: err?.message || 'Error ejecutando RPC.',
       details: err?.detail || null,
+    });
+  }
+}
+
+async function handleAuthLoginVerify(req, res) {
+  const pool = getDbPool();
+  if (!pool) {
+    sendJson(res, 503, { ok: false, error: 'DATABASE_URL no configurada.' });
+    return;
+  }
+  try {
+    const body = await readJsonBody(req);
+    const email = String(body.email || '').trim().toLowerCase();
+    const password = String(body.password || '');
+    if (!email) {
+      sendJson(res, 400, { ok: false, error: 'Correo requerido.' });
+      return;
+    }
+
+    const [userRes, authRes] = await Promise.all([
+      pool.query('SELECT * FROM public.app_users WHERE lower(email) = $1 LIMIT 1', [email]),
+      pool.query(
+        'SELECT id, (encrypted_password = extensions.crypt($2, encrypted_password)) AS pw_match FROM auth.users WHERE lower(email) = $1 LIMIT 1',
+        [email, password]
+      ),
+    ]);
+
+    const appUser = userRes.rows[0] || null;
+    const authRow = authRes.rows[0] || null;
+    sendJson(res, 200, {
+      ok: true,
+      found: Boolean(appUser || authRow),
+      valid: authRow ? Boolean(authRow.pw_match) : null,
+      user: appUser,
+    });
+  } catch (err) {
+    sendJson(res, 500, {
+      ok: false,
+      error: err?.message || 'Error verificando credenciales en PostgreSQL.',
     });
   }
 }
@@ -711,6 +813,21 @@ async function handleDbApiRequest(req, res) {
 
   if (req.method === 'GET' && urlPath === '/api/db/health') {
     await handleHealth(res, searchParams);
+    return true;
+  }
+
+  if (req.method === 'GET' && urlPath === '/api/db/version') {
+    sendJson(res, 200, { ok: true, ...mutationSeq });
+    return true;
+  }
+
+  if (req.method === 'GET' && urlPath === '/api/db/events') {
+    handleEventsStream(req, res);
+    return true;
+  }
+
+  if (req.method === 'POST' && urlPath === '/api/db/auth/login') {
+    await handleAuthLoginVerify(req, res);
     return true;
   }
 

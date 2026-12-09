@@ -1,10 +1,7 @@
 import { Platform } from 'react-native';
-import { ENV } from '../constants/config';
 import {
   fetchWithTimeout,
-  getCachedBackendBase,
-  getDefaultDevServerBase,
-  isLocalExpoMetroDev,
+  getSyncMediaBase,
   resolveBackendBase,
 } from './backendGateway';
 
@@ -55,21 +52,9 @@ export function resolveMediaUri(rawUri?: string | null): string | undefined {
   }
 
   if (trimmed.startsWith('/uploads/')) {
-    const cachedBase = getCachedBackendBase('media');
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      if (cachedBase) {
-        return `${cachedBase}${trimmed}`;
-      }
-      if (isLocalExpoMetroDev()) {
-        return `${getDefaultDevServerBase()}${trimmed}`;
-      }
-      return `${window.location.origin}${trimmed}`;
-    }
-    if (cachedBase) {
-      return `${cachedBase}${trimmed}`;
-    }
-    if (ENV.MEDIA_UPLOAD_URL) {
-      return `${ENV.MEDIA_UPLOAD_URL.replace(/\/+$/, '')}${trimmed}`;
+    const base = getSyncMediaBase();
+    if (base) {
+      return `${base}${trimmed}`;
     }
   }
 

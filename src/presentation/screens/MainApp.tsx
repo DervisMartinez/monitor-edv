@@ -41,6 +41,8 @@ export const MainApp = () => {
   const { colors, mode, isDark } = useTheme();
   const {
     activeGenerator,
+    userGenerators,
+    inverters,
     updateHorometer,
     startOutage,
     endOutage,
@@ -67,9 +69,17 @@ export const MainApp = () => {
 
   useEffect(() => {
     if (!hasAssignedVehicles && moduleMode === 'vehicle') {
-      setModuleMode('generator');
+      setModuleMode(userGenerators.length > 0 || inverters.length === 0 ? 'generator' : 'battery');
+      return;
     }
-  }, [hasAssignedVehicles, moduleMode]);
+    if (moduleMode === 'generator' && userGenerators.length === 0) {
+      if (hasAssignedVehicles) {
+        setModuleMode('vehicle');
+      } else if (inverters.length > 0) {
+        setModuleMode('battery');
+      }
+    }
+  }, [hasAssignedVehicles, moduleMode, userGenerators.length, inverters.length]);
 
   // If on Web platform, render the Superuser Admin Dashboard directly!
   const isWeb = isWebPlatform();

@@ -339,7 +339,7 @@ export const AdminDashboard: React.FC = () => {
     }
 
     const assignedGens = generators.filter(g => newUserGenIds.includes(g.id));
-    const primaryGen = assignedGens[0] || generators[0];
+    const primaryGen = assignedGens[0];
     const assignedNames = assignedGens.map(g => g.name);
     const assignedComp = companies.find(c => c.id === (newUserCompanyId || primaryGen?.companyId));
     const assignedDept = departments.find(d => d.id === (newUserDeptId || primaryGen?.departmentId));
@@ -384,9 +384,9 @@ export const AdminDashboard: React.FC = () => {
     setEditingUser(u);
     setEditUserName(u.fullName || '');
     setEditUserRole(u.role);
-    const assigned = u.assignedGeneratorIds && u.assignedGeneratorIds.length > 0
+    const assigned = Array.isArray(u.assignedGeneratorIds)
       ? u.assignedGeneratorIds
-      : (u.assignedGeneratorId ? [u.assignedGeneratorId] : (activeGenerator?.id ? [activeGenerator.id] : []));
+      : (u.assignedGeneratorId ? [u.assignedGeneratorId] : []);
     setEditUserGenIds(assigned);
     setEditUserCompanyId(u.companyId || '');
     setEditUserDeptId(u.departmentId || '');
@@ -407,7 +407,7 @@ export const AdminDashboard: React.FC = () => {
       return;
     }
     const assignedGens = generators.filter(g => editUserGenIds.includes(g.id));
-    const primaryGen = assignedGens[0] || generators[0];
+    const primaryGen = assignedGens[0];
     const assignedNames = assignedGens.map(g => g.name);
     const targetComp = companies.find(c => c.id === editUserCompanyId);
     const targetDept = departments.find(d => d.id === editUserDeptId);

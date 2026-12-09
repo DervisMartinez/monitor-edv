@@ -26,6 +26,7 @@ import {
 import { VehicleStatsAndCalendarModal } from '../../components/VehicleStatsAndCalendarModal';
 import { TechnicalSheetModal } from '../../components/TechnicalSheetModal';
 import { getOutageEndedBy, getOutageStartedBy } from '../../utils/outageActor';
+import { resolveMediaUri } from '../../../services/localMediaService';
 
 interface DashboardTabProps {
   onNavigateTab?: (tab: 'moto' | 'outages' | 'services' | 'history' | 'profile') => void;
@@ -44,7 +45,8 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ onNavigateTab }) => 
     endOutage, 
     activeOutage,
     addService,
-    currentUser 
+    currentUser,
+    syncNow,
   } = useMyMoto();
   const { colors, isDark } = useTheme();
   const { width: windowWidth } = useWindowDimensions();
@@ -257,16 +259,25 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ onNavigateTab }) => 
         )}
       </View>
 
-      {/* Empty State if No Generators in Supabase */}
-      {generators.length === 0 && (
+      {/* Empty State if No Generators Assigned / Registered */}
+      {userGenerators.length === 0 && (
         <View style={{ backgroundColor: cardBg, padding: 24, borderRadius: 16, alignItems: 'center', marginBottom: 16, borderWidth: 1, borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)' }}>
           <MaterialCommunityIcons name="engine-off" size={48} color={colors.primary} style={{ opacity: 0.6, marginBottom: 8 }} />
           <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 16, textAlign: 'center' }}>
-            No hay plantas eléctricas registradas
+            {generators.length === 0 ? 'No hay plantas eléctricas registradas' : 'Sin planta eléctrica asignada'}
           </Text>
           <Text style={{ fontFamily: F.regular, color: textSecondary, fontSize: 12, textAlign: 'center', marginTop: 4 }}>
-            La base de datos de Supabase no contiene generadores en este momento. Anexa una nueva planta desde el panel de administración web (8081).
+            {generators.length === 0
+              ? 'La base de datos no contiene generadores en este momento. Anexa una nueva planta desde el panel administrativo.'
+              : 'El administrador del panel web aún no ha asignado una planta eléctrica a tu usuario.'}
           </Text>
+          <TouchableOpacity
+            onPress={() => { syncNow(); }}
+            style={{ marginTop: 12, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10, backgroundColor: 'rgba(37, 99, 235, 0.12)' }}
+          >
+            <MaterialIcons name="refresh" size={16} color={colors.primary} />
+            <Text style={{ fontFamily: F.bold, color: colors.primary, fontSize: 12 }}>Sincronizar ahora</Text>
+          </TouchableOpacity>
         </View>
       )}
 
@@ -379,7 +390,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({ onNavigateTab }) => 
       {activeGenerator && (
         <View style={[styles.imageContainer, { backgroundColor: cardBg }]}>
           <Image 
-            source={activeGenerator.customImageUri || activeGenerator.imageUrl ? { uri: activeGenerator.customImageUri || activeGenerator.imageUrl } : activeGenerator.catalogImageRes} 
+            source={
+              (activeGenerator.customImageUri || activeGenerator.imageUrl)
+                ? { uri: resolveMediaUri(activeGenerator.customImageUri || activeGenerator.imageUrl) }
+                : activeGenerator.catalogImageRes
+            } 
             style={styles.genImage}
             resizeMode="contain"
           />
