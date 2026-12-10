@@ -2,7 +2,7 @@
   "expo": {
     "name": "EDV Monitor",
     "slug": "edv-monitor",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon-app/edv-icon.png",
     "scheme": "edvmonitor",
@@ -10,7 +10,7 @@
     "ios": {
       "icon": "./assets/icon-app/edv-icon.png",
       "bundleIdentifier": "com.empresasdelvalle.edvmonitor",
-      "buildNumber": "2",
+      "buildNumber": "3",
       "supportsTablet": true,
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "EDV Monitor requiere acceso a tus fotos para guardar comprobantes o fotografías técnicas de la planta.",
@@ -20,7 +20,7 @@
     },
     "android": {
       "package": "com.empresasdelvalle.edvmonitor",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon-app/edv-adaptive.png",
         "backgroundColor": "#FFFFFF"

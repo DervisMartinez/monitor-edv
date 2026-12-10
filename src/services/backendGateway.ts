@@ -55,7 +55,7 @@ export function getBackendCandidates(): string[] {
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location) {
     const sameOrigin = window.location.origin.replace(/\/+$/, '');
     if (isLocalExpoMetroDev()) {
-      candidates.push(getDefaultDevServerBase(), sameOrigin, DEFAULT_PROD_BACKEND);
+      candidates.push(getDefaultDevServerBase(), DEFAULT_PROD_BACKEND);
     } else {
       candidates.push(sameOrigin);
       if (ENV.MEDIA_UPLOAD_URL) {
@@ -132,7 +132,7 @@ async function probeServiceHealth(baseUrl: string, kind: BackendServiceKind): Pr
   const expectedService = kind === 'db' ? 'edv-postgres-bridge' : 'edv-local-media-storage';
 
   try {
-    const res = await fetchWithTimeout(`${baseUrl}${path}`, { method: 'GET' }, 2500);
+    const res = await fetchWithTimeout(`${baseUrl}${path}`, { method: 'GET' }, 6000);
     if (!res.ok) return false;
     const ct = res.headers.get('content-type') || '';
     if (!ct.includes('application/json')) return false;
@@ -211,7 +211,7 @@ export async function fetchDbVersion(): Promise<{
   if (!baseUrl) return null;
 
   try {
-    const res = await fetchWithTimeout(`${baseUrl}/api/db/version`, { method: 'GET' }, 3500);
+    const res = await fetchWithTimeout(`${baseUrl}/api/db/version`, { method: 'GET' }, 6000);
     if (!res.ok) return null;
     const data = await res.json();
     if (data && data.ok && typeof data.version === 'number') {

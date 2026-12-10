@@ -155,7 +155,7 @@ async function handleMediaRequest(req, res) {
     return true;
   }
 
-  if (req.method === 'GET' && urlPath.startsWith('/uploads/')) {
+  if ((req.method === 'GET' || req.method === 'HEAD') && urlPath.startsWith('/uploads/')) {
     const uploadRoot = ensureUploadRootExists();
     const relFromUploads = decodeURIComponent(urlPath.slice('/uploads/'.length));
     let filePath = path.resolve(uploadRoot, relFromUploads);
@@ -199,6 +199,10 @@ async function handleMediaRequest(req, res) {
         headers['Content-Disposition'] = `attachment; filename="${path.basename(filePath)}"`;
       }
       res.writeHead(200, headers);
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
       fs.createReadStream(filePath).pipe(res);
     });
     return true;
