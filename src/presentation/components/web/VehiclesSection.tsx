@@ -39,6 +39,9 @@ import { Company, Department, AppUser } from '../../../domain/entities/Generator
 import { ImageUploader } from './ImageUploader';
 import { resolveMediaUri } from '../../../services/localMediaService';
 import { VehicleReportModal, computeDocumentStatus } from './VehicleReportModal';
+import { getResponsiveColumns, getWebGridStyle, tableColStyle } from '../../utils/webLayout';
+import { SafeMediaImage } from './SafeMediaImage';
+import { ResponsiveTableScroll } from './ResponsiveTableScroll';
 
 interface VehiclesSectionProps {
   vehicles: Vehicle[];
@@ -216,8 +219,8 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
   const [photoCatalogItem, setPhotoCatalogItem] = useState<CatalogVehicleItem | null>(null);
 
   // Colors
-  const cardBg = isDark ? '#001136' : '#FFFFFF';
-  const subSurfaceBg = isDark ? '#0a2558' : '#F4F6FA';
+  const cardBg = isDark ? '#111114' : '#FFFFFF';
+  const subSurfaceBg = isDark ? '#18181D' : '#F4F6FA';
   const borderCol = isDark ? 'rgba(255,255,255,0.10)' : 'rgba(15,23,42,0.09)';
   const textPrimary = colors.onSurface;
   const textSecondary = colors.onSurfaceVariant;
@@ -853,23 +856,18 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
 
   return (
     <View style={{ gap: 20 }}>
-      {/* HEADER & MAIN ACTIONS */}
-      <View
-        style={{
-          flexDirection: isMobile ? 'column' : 'row',
-          justifyContent: 'space-between',
-          alignItems: isMobile ? 'flex-start' : 'center',
-          gap: 12,
-        }}
-      >
-        <View style={{ flex: 1 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <MaterialIcons name="directions-car" size={24} color={accentPrimary} />
+      {/* HEADER & MAIN ACTIONS (Stacked cleanly so title never gets squeezed by 5 buttons) */}
+      <View style={{ gap: 14, width: '100%' }}>
+        <View style={{ width: '100%', minWidth: 0 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <MaterialIcons name="directions-car" size={24} color={accentPrimary} style={{ flexShrink: 0 }} />
             <Text
               style={{
                 fontFamily: F.extrabold,
                 color: textPrimary,
                 fontSize: isMobile ? 20 : 24,
+                flex: 1,
+                minWidth: 0,
               }}
             >
               Flota de Vehículos y Equipos (Garage EDV)
@@ -880,14 +878,14 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
           </Text>
         </View>
 
-        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <TouchableOpacity
             onPress={handleOpenAddVehicle}
             style={[styles.primaryActionBtn, { backgroundColor: accentPrimary }]}
             activeOpacity={0.85}
           >
-            <MaterialIcons name="add" size={18} color={isDark ? '#001136' : '#FFFFFF'} />
-            <Text style={{ fontFamily: F.bold, fontSize: 12, color: isDark ? '#001136' : '#FFFFFF' }}>
+            <MaterialIcons name="add" size={18} color={isDark ? '#09090B' : '#FFFFFF'} />
+            <Text style={{ fontFamily: F.bold, fontSize: 12, color: isDark ? '#09090B' : '#FFFFFF' }}>
               Registrar Vehículo
             </Text>
           </TouchableOpacity>
@@ -938,9 +936,20 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
         </View>
       </View>
 
-      {/* KPI STRIP (5 CARDS) */}
-      <View style={styles.kpiGrid}>
-        <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: accentPrimary, width: isMobile ? '100%' : isTablet ? '48%' : '18.5%' }]}>
+      {/* KPI STRIP (5 CARDS ON WIDE DESKTOP / 3 ON COMPACT DESKTOP / 2 ON TABLET / 1 ON MOBILE) */}
+      <View
+        style={getWebGridStyle(
+          getResponsiveColumns(width, {
+            mobile: 1,
+            tablet: 2,
+            desktop: 5,
+            tabletBreakpoint: 680,
+            desktopBreakpoint: 1260,
+          }),
+          12
+        )}
+      >
+        <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: accentPrimary, width: '100%' }]}>
           <View style={styles.kpiCardTop}>
             <Text style={[styles.kpiTitle, { color: textSecondary }]}>UNIDADES EN FLOTA</Text>
             <MaterialIcons name="directions-car" size={19} color={accentPrimary} />
@@ -951,7 +960,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
           </Text>
         </View>
 
-        <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: '#3B82F6', width: isMobile ? '100%' : isTablet ? '48%' : '18.5%' }]}>
+        <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: '#3B82F6', width: '100%' }]}>
           <View style={styles.kpiCardTop}>
             <Text style={[styles.kpiTitle, { color: textSecondary }]}>KILOMETRAJE FLOTA</Text>
             <MaterialIcons name="speed" size={19} color="#3B82F6" />
@@ -967,7 +976,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
         <TouchableOpacity
           onPress={() => setActiveSubTab('expenses')}
           activeOpacity={0.8}
-          style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: '#10B981', width: isMobile ? '100%' : isTablet ? '48%' : '18.5%' }]}
+          style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: '#10B981', width: '100%' }]}
         >
           <View style={styles.kpiCardTop}>
             <Text style={[styles.kpiTitle, { color: textSecondary }]}>GASTOS INVERTIDOS</Text>
@@ -984,7 +993,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
         <TouchableOpacity
           onPress={() => setActiveSubTab('documents')}
           activeOpacity={0.8}
-          style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: stats.expiredDocsCount > 0 ? '#EF4444' : '#F59E0B', width: isMobile ? '100%' : isTablet ? '48%' : '18.5%' }]}
+          style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: stats.expiredDocsCount > 0 ? '#EF4444' : '#F59E0B', width: '100%' }]}
         >
           <View style={styles.kpiCardTop}>
             <Text style={[styles.kpiTitle, { color: textSecondary }]}>PAPELES Y DOCS</Text>
@@ -1002,7 +1011,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
           </Text>
         </TouchableOpacity>
 
-        <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: stats.alertUnitsCount > 0 ? '#EF4444' : '#10B981', width: isMobile ? '100%' : isTablet ? '48%' : '18.5%' }]}>
+        <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: stats.alertUnitsCount > 0 ? '#EF4444' : '#10B981', width: '100%' }]}>
           <View style={styles.kpiCardTop}>
             <Text style={[styles.kpiTitle, { color: textSecondary }]}>ALERTAS DESGASTE</Text>
             <MaterialIcons name="warning" size={19} color={stats.alertUnitsCount > 0 ? '#EF4444' : '#10B981'} />
@@ -1018,63 +1027,71 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
 
       {/* FILTER & SUB-TAB NAVIGATION BAR */}
       <View style={[styles.panelCard, { backgroundColor: cardBg, borderColor: borderCol, padding: 16, gap: 14 }]}>
-        <View style={{ flexDirection: isMobile ? 'column' : 'row', gap: 14, alignItems: isMobile ? 'stretch' : 'center', justifyContent: 'space-between' }}>
+        <View style={{ flexDirection: width < 1260 ? 'column' : 'row', gap: 12, alignItems: width < 1260 ? 'stretch' : 'center', justifyContent: 'space-between' }}>
           {/* Sub-view switcher */}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View style={{ flexDirection: 'row', backgroundColor: subSurfaceBg, borderRadius: 10, padding: 4, gap: 4 }}>
-              <TouchableOpacity
-                onPress={() => setActiveSubTab('fleet')}
-                style={[styles.tabBtn, activeSubTab === 'fleet' && { backgroundColor: accentPrimary }]}
-              >
-                <Text style={{ fontFamily: activeSubTab === 'fleet' ? F.bold : F.medium, fontSize: 12, color: activeSubTab === 'fleet' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
-                  🚗 Flota ({vehicles.length})
-                </Text>
-              </TouchableOpacity>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', backgroundColor: subSurfaceBg, borderRadius: 10, padding: 4, gap: 4 }}>
+            <TouchableOpacity
+              onPress={() => setActiveSubTab('fleet')}
+              style={[styles.tabBtn, activeSubTab === 'fleet' && { backgroundColor: accentPrimary }]}
+            >
+              <Text style={{ fontFamily: activeSubTab === 'fleet' ? F.bold : F.medium, fontSize: 12, color: activeSubTab === 'fleet' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
+                Flota ({vehicles.length})
+              </Text>
+            </TouchableOpacity>
 
-              <TouchableOpacity
-                onPress={() => setActiveSubTab('documents')}
-                style={[styles.tabBtn, activeSubTab === 'documents' && { backgroundColor: accentPrimary }]}
-              >
-                <Text style={{ fontFamily: activeSubTab === 'documents' ? F.bold : F.medium, fontSize: 12, color: activeSubTab === 'documents' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
-                  🪪 Papeles y Docs ({vehicleDocuments.length})
-                </Text>
-              </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setActiveSubTab('documents')}
+              style={[styles.tabBtn, activeSubTab === 'documents' && { backgroundColor: accentPrimary }]}
+            >
+              <Text style={{ fontFamily: activeSubTab === 'documents' ? F.bold : F.medium, fontSize: 12, color: activeSubTab === 'documents' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
+                Papeles y Docs ({vehicleDocuments.length})
+              </Text>
+            </TouchableOpacity>
 
-              <TouchableOpacity
-                onPress={() => setActiveSubTab('expenses')}
-                style={[styles.tabBtn, activeSubTab === 'expenses' && { backgroundColor: accentPrimary }]}
-              >
-                <Text style={{ fontFamily: activeSubTab === 'expenses' ? F.bold : F.medium, fontSize: 12, color: activeSubTab === 'expenses' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
-                  💰 Gastos Invertidos (${stats.totalCostUSD.toFixed(0)})
-                </Text>
-              </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setActiveSubTab('expenses')}
+              style={[styles.tabBtn, activeSubTab === 'expenses' && { backgroundColor: accentPrimary }]}
+            >
+              <Text style={{ fontFamily: activeSubTab === 'expenses' ? F.bold : F.medium, fontSize: 12, color: activeSubTab === 'expenses' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
+                Gastos (${stats.totalCostUSD.toFixed(0)})
+              </Text>
+            </TouchableOpacity>
 
-              <TouchableOpacity
-                onPress={() => setActiveSubTab('services')}
-                style={[styles.tabBtn, activeSubTab === 'services' && { backgroundColor: accentPrimary }]}
-              >
-                <Text style={{ fontFamily: activeSubTab === 'services' ? F.bold : F.medium, fontSize: 12, color: activeSubTab === 'services' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
-                  🔧 Servicios ({vehicleServices.length})
-                </Text>
-              </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setActiveSubTab('services')}
+              style={[styles.tabBtn, activeSubTab === 'services' && { backgroundColor: accentPrimary }]}
+            >
+              <Text style={{ fontFamily: activeSubTab === 'services' ? F.bold : F.medium, fontSize: 12, color: activeSubTab === 'services' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
+                Servicios ({vehicleServices.length})
+              </Text>
+            </TouchableOpacity>
 
-              <TouchableOpacity
-                onPress={() => setActiveSubTab('odometers')}
-                style={[styles.tabBtn, activeSubTab === 'odometers' && { backgroundColor: accentPrimary }]}
-              >
-                <Text style={{ fontFamily: activeSubTab === 'odometers' ? F.bold : F.medium, fontSize: 12, color: activeSubTab === 'odometers' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
-                  ⏱️ Kilometrajes ({vehicleOdometerLogs.length})
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </ScrollView>
+            <TouchableOpacity
+              onPress={() => setActiveSubTab('odometers')}
+              style={[styles.tabBtn, activeSubTab === 'odometers' && { backgroundColor: accentPrimary }]}
+            >
+              <Text style={{ fontFamily: activeSubTab === 'odometers' ? F.bold : F.medium, fontSize: 12, color: activeSubTab === 'odometers' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
+                Kilometrajes ({vehicleOdometerLogs.length})
+              </Text>
+            </TouchableOpacity>
+          </View>
 
           {/* Search input */}
-          <View style={[styles.searchBox, { backgroundColor: subSurfaceBg, borderColor: borderCol }]}>
+          <View
+            style={[
+              styles.searchBox,
+              {
+                backgroundColor: subSurfaceBg,
+                borderColor: borderCol,
+                minWidth: isMobile ? 0 : 280,
+                width: width < 1260 ? '100%' : 320,
+              },
+            ]}
+          >
             <MaterialIcons name="search" size={18} color={textSecondary} />
             <TextInput
-              style={{ flex: 1, fontFamily: F.medium, fontSize: 13, color: textPrimary }}
-              placeholder="Buscar marca, placa, piloto, cédula o papel..."
+              style={{ flex: 1, minWidth: 0, fontFamily: F.medium, fontSize: 13, color: textPrimary }}
+              placeholder="Buscar marca, placa o piloto..."
               placeholderTextColor={textSecondary}
               value={searchQuery}
               onChangeText={setSearchQuery}
@@ -1087,59 +1104,61 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
           </View>
         </View>
 
-        {/* Filter Chips: Type & Company */}
+        {/* Filter Chips: Type & Company (Cleanly separated rows) */}
         {activeSubTab === 'fleet' && (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            <Text style={{ fontFamily: F.bold, fontSize: 11, color: textSecondary, marginRight: 4 }}>TIPO:</Text>
-            <TouchableOpacity
-              onPress={() => setFilterType('all')}
-              style={[styles.filterChip, { backgroundColor: filterType === 'all' ? accentPrimary : subSurfaceBg, borderColor: borderCol }]}
-            >
-              <Text style={{ fontFamily: filterType === 'all' ? F.bold : F.medium, fontSize: 11.5, color: filterType === 'all' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
-                Todos ({vehicles.length})
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => setFilterType('moto')}
-              style={[styles.filterChip, { backgroundColor: filterType === 'moto' ? '#3B82F6' : subSurfaceBg, borderColor: borderCol }]}
-            >
-              <Text style={{ fontFamily: filterType === 'moto' ? F.bold : F.medium, fontSize: 11.5, color: filterType === 'moto' ? '#FFFFFF' : textPrimary }}>
-                Motos ({stats.totalMotos})
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => setFilterType('car')}
-              style={[styles.filterChip, { backgroundColor: filterType === 'car' ? '#8B5CF6' : subSurfaceBg, borderColor: borderCol }]}
-            >
-              <Text style={{ fontFamily: filterType === 'car' ? F.bold : F.medium, fontSize: 11.5, color: filterType === 'car' ? '#FFFFFF' : textPrimary }}>
-                Carros & Camiones ({stats.totalCars})
-              </Text>
-            </TouchableOpacity>
-
-            <View style={{ width: 1, height: 18, backgroundColor: borderCol, marginHorizontal: 6 }} />
-
-            <Text style={{ fontFamily: F.bold, fontSize: 11, color: textSecondary, marginRight: 4 }}>EMPRESA:</Text>
-            <TouchableOpacity
-              onPress={() => setFilterCompany('all')}
-              style={[styles.filterChip, { backgroundColor: filterCompany === 'all' ? '#059669' : subSurfaceBg, borderColor: borderCol }]}
-            >
-              <Text style={{ fontFamily: filterCompany === 'all' ? F.bold : F.medium, fontSize: 11.5, color: filterCompany === 'all' ? '#FFFFFF' : textPrimary }}>
-                Todas
-              </Text>
-            </TouchableOpacity>
-            {companies.map((c) => (
+          <View style={{ gap: 10 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+              <Text style={{ fontFamily: F.bold, fontSize: 11, color: textSecondary, marginRight: 2 }}>TIPO:</Text>
               <TouchableOpacity
-                key={c.id}
-                onPress={() => setFilterCompany(c.id)}
-                style={[styles.filterChip, { backgroundColor: filterCompany === c.id ? '#059669' : subSurfaceBg, borderColor: borderCol }]}
+                onPress={() => setFilterType('all')}
+                style={[styles.filterChip, { backgroundColor: filterType === 'all' ? accentPrimary : subSurfaceBg, borderColor: borderCol }]}
               >
-                <Text style={{ fontFamily: filterCompany === c.id ? F.bold : F.medium, fontSize: 11.5, color: filterCompany === c.id ? '#FFFFFF' : textPrimary }}>
-                  {c.name}
+                <Text style={{ fontFamily: filterType === 'all' ? F.bold : F.medium, fontSize: 11.5, color: filterType === 'all' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
+                  Todos ({vehicles.length})
                 </Text>
               </TouchableOpacity>
-            ))}
+
+              <TouchableOpacity
+                onPress={() => setFilterType('moto')}
+                style={[styles.filterChip, { backgroundColor: filterType === 'moto' ? '#3B82F6' : subSurfaceBg, borderColor: borderCol }]}
+              >
+                <Text style={{ fontFamily: filterType === 'moto' ? F.bold : F.medium, fontSize: 11.5, color: filterType === 'moto' ? '#FFFFFF' : textPrimary }}>
+                  Motos ({stats.totalMotos})
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setFilterType('car')}
+                style={[styles.filterChip, { backgroundColor: filterType === 'car' ? '#8B5CF6' : subSurfaceBg, borderColor: borderCol }]}
+              >
+                <Text style={{ fontFamily: filterType === 'car' ? F.bold : F.medium, fontSize: 11.5, color: filterType === 'car' ? '#FFFFFF' : textPrimary }}>
+                  Carros & Camiones ({stats.totalCars})
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', paddingTop: 8, borderTopWidth: 1, borderTopColor: borderCol }}>
+              <Text style={{ fontFamily: F.bold, fontSize: 11, color: textSecondary, marginRight: 2 }}>EMPRESA:</Text>
+              <TouchableOpacity
+                onPress={() => setFilterCompany('all')}
+                style={[styles.filterChip, { backgroundColor: filterCompany === 'all' ? '#059669' : subSurfaceBg, borderColor: borderCol }]}
+              >
+                <Text style={{ fontFamily: filterCompany === 'all' ? F.bold : F.medium, fontSize: 11.5, color: filterCompany === 'all' ? '#FFFFFF' : textPrimary }}>
+                  Todas
+                </Text>
+              </TouchableOpacity>
+              {companies.map((c) => (
+                <TouchableOpacity
+                  key={c.id}
+                  onPress={() => setFilterCompany(c.id)}
+                  style={[styles.filterChip, { backgroundColor: filterCompany === c.id ? '#059669' : subSurfaceBg, borderColor: borderCol }]}
+                >
+                  <Text style={{ fontFamily: filterCompany === c.id ? F.bold : F.medium, fontSize: 11.5, color: filterCompany === c.id ? '#FFFFFF' : textPrimary }}>
+                    {c.name}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
           </View>
         )}
       </View>
@@ -1160,7 +1179,18 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
               </Text>
             </View>
           ) : (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
+            <View
+              style={getWebGridStyle(
+                getResponsiveColumns(width, {
+                  mobile: 1,
+                  tablet: 2,
+                  desktop: 3,
+                  desktopBreakpoint: 1260,
+                  itemCount: filteredVehicles.length,
+                }),
+                16
+              )}
+            >
               {filteredVehicles.map((veh) => {
                 const isCar = veh.vehicleType === 'car';
                 const health = computeVehicleHealth(veh);
@@ -1199,7 +1229,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                       {
                         backgroundColor: cardBg,
                         borderColor: borderCol,
-                        width: isMobile ? '100%' : isTablet ? '48%' : '31.8%',
+                        width: '100%',
                       },
                     ]}
                   >
@@ -1247,15 +1277,30 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                     <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
                       <TouchableOpacity
                         onPress={() => handleOpenChangePhoto(veh)}
-                        style={[styles.vehImageThumb, { backgroundColor: subSurfaceBg, borderColor: borderCol, position: 'relative' }]}
+                        style={[styles.vehImageThumb, { backgroundColor: subSurfaceBg, borderColor: borderCol, position: 'relative', overflow: 'hidden' }]}
                         activeOpacity={0.8}
                         accessibilityLabel="Cambiar foto de la unidad"
                       >
                         {veh.customImageUri || veh.imageUrl ? (
-                          <Image
-                            source={{ uri: resolveMediaUri(veh.customImageUri || veh.imageUrl) }}
+                          <SafeMediaImage
+                            uri={resolveMediaUri(veh.customImageUri || veh.imageUrl)}
                             style={{ width: '100%', height: '100%', borderRadius: 8 }}
                             resizeMode="cover"
+                            fallback={
+                              veh.catalogImageRes ? (
+                                <Image
+                                  source={veh.catalogImageRes}
+                                  style={{ width: '85%', height: '85%' }}
+                                  resizeMode="contain"
+                                />
+                              ) : (
+                                <MaterialIcons
+                                  name={isCar ? 'directions-car' : 'two-wheeler'}
+                                  size={30}
+                                  color={accentPrimary}
+                                />
+                              )
+                            }
                           />
                         ) : veh.catalogImageRes ? (
                           <Image
@@ -1275,14 +1320,14 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                         </View>
                       </TouchableOpacity>
 
-                      <View style={{ flex: 1 }}>
+                      <View style={{ flex: 1, minWidth: 0 }}>
                         <Text style={{ fontFamily: F.extrabold, fontSize: 14.5, color: textPrimary }} numberOfLines={1}>
                           {veh.brand} {veh.model}
                         </Text>
                         <Text style={{ fontFamily: F.medium, fontSize: 12, color: textSecondary }}>
                           Año {veh.year} · {veh.category || (isCar ? 'Automóvil' : 'Moto')}
                         </Text>
-                        <Text style={{ fontFamily: F.regular, fontSize: 11, color: textSecondary, marginTop: 2 }}>
+                        <Text style={{ fontFamily: F.regular, fontSize: 11, color: textSecondary, marginTop: 2 }} numberOfLines={1}>
                           {veh.companyName || 'Empresas del Valle'}
                         </Text>
                       </View>
@@ -1305,26 +1350,28 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                       activeOpacity={0.7}
                       accessibilityLabel="Ver o editar ficha del piloto asignado"
                     >
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
                         <MaterialIcons
                           name={veh.assignedUserId ? 'badge' : 'person-add'}
                           size={18}
                           color={veh.assignedUserId ? colors.primary : '#F59E0B'}
+                          style={{ flexShrink: 0 }}
                         />
-                        <View style={{ flex: 1 }}>
+                        <View style={{ flex: 1, minWidth: 0 }}>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                             <Text
                               style={{
                                 fontFamily: F.bold,
                                 fontSize: 11.5,
                                 color: veh.assignedUserId ? textPrimary : '#F59E0B',
+                                flexShrink: 1,
                               }}
                               numberOfLines={1}
                             >
                               {pilot.name}
                             </Text>
                             {veh.assignedUserId && (
-                              <View style={{ backgroundColor: 'rgba(220,38,38,0.14)', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4 }}>
+                              <View style={{ backgroundColor: 'rgba(220,38,38,0.14)', paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4, flexShrink: 0 }}>
                                 <Text style={{ fontFamily: F.extrabold, fontSize: 9, color: '#EF4444' }}>
                                   {pilot.bloodType}
                                 </Text>
@@ -1565,7 +1612,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                   onPress={() => setFilterDocStatus(item.id as any)}
                   style={[styles.filterChip, { backgroundColor: sel ? accentPrimary : subSurfaceBg, borderColor: borderCol }]}
                 >
-                  <Text style={{ fontFamily: sel ? F.bold : F.medium, fontSize: 11.5, color: sel ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
+                  <Text style={{ fontFamily: sel ? F.bold : F.medium, fontSize: 11.5, color: sel ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
                     {item.label}
                   </Text>
                 </TouchableOpacity>
@@ -1607,7 +1654,17 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
               </Text>
             </View>
           ) : (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
+            <View
+              style={getWebGridStyle(
+                getResponsiveColumns(width, {
+                  mobile: 1,
+                  tablet: 2,
+                  desktop: 3,
+                  itemCount: filteredDocuments.length,
+                }),
+                14
+              )}
+            >
               {filteredDocuments.map((doc) => {
                 const targetVeh = vehicles.find((v) => v.id === doc.vehicleId);
                 const st = computeDocumentStatus(doc);
@@ -1625,7 +1682,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                         backgroundColor: subSurfaceBg,
                         borderColor: st.status === 'expired' ? '#EF4444' : borderCol,
                         borderTopColor: accentColor,
-                        width: isMobile ? '100%' : isTablet ? '48%' : '31.8%',
+                        width: '100%',
                       },
                     ]}
                   >
@@ -1808,17 +1865,17 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
             )}
 
             {/* Per-Vehicle Investment Breakdown Table */}
-            <ScrollView horizontal showsHorizontalScrollIndicator>
-              <View style={{ minWidth: 880, borderWidth: 1, borderColor: borderCol, borderRadius: 12, overflow: 'hidden' }}>
-                <View style={[styles.tableHeaderRow, { backgroundColor: subSurfaceBg, borderBottomColor: borderCol }]}>
-                  <Text style={[styles.thCell, { flex: 1.6, color: textSecondary }]}>VEHÍCULO / PLACA</Text>
-                  <Text style={[styles.thCell, { flex: 1.4, color: textSecondary }]}>PILOTO ASIGNADO</Text>
-                  <Text style={[styles.thCell, { flex: 1.1, color: textSecondary, textAlign: 'right' }]}>ODÓMETRO</Text>
-                  <Text style={[styles.thCell, { flex: 1.1, color: textSecondary, textAlign: 'right' }]}>MANTENIMIENTO</Text>
-                  <Text style={[styles.thCell, { flex: 1.1, color: textSecondary, textAlign: 'right' }]}>COMBUSTIBLE</Text>
-                  <Text style={[styles.thCell, { flex: 1.2, color: textSecondary, textAlign: 'right' }]}>TOTAL INVERTIDO</Text>
-                  <Text style={[styles.thCell, { flex: 0.9, color: textSecondary, textAlign: 'right' }]}>COSTO $/KM</Text>
-                  <Text style={[styles.thCell, { flex: 1.1, color: textSecondary, textAlign: 'center' }]}>EXPEDIENTE</Text>
+            <ResponsiveTableScroll>
+              <View style={{ width: '100%', minWidth: 880, borderWidth: 1, borderColor: borderCol, borderRadius: 12, overflow: 'hidden' }}>
+                <View style={[styles.tableHeaderRow, { backgroundColor: subSurfaceBg, borderBottomColor: borderCol, gap: 10 }]}>
+                  <Text style={[styles.thCell, tableColStyle(1.6), { color: textSecondary }]}>VEHÍCULO / PLACA</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.4), { color: textSecondary }]}>PILOTO ASIGNADO</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.1), { color: textSecondary, textAlign: 'right' }]}>ODÓMETRO</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.1), { color: textSecondary, textAlign: 'right' }]}>MANTENIMIENTO</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.1), { color: textSecondary, textAlign: 'right' }]}>COMBUSTIBLE</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.2), { color: textSecondary, textAlign: 'right' }]}>TOTAL INVERTIDO</Text>
+                  <Text style={[styles.thCell, tableColStyle(0.9), { color: textSecondary, textAlign: 'right' }]}>COSTO $/KM</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.1), { color: textSecondary, textAlign: 'center' }]}>EXPEDIENTE</Text>
                 </View>
 
                 {vehicles.map((v, idx) => {
@@ -1837,48 +1894,49 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                         {
                           borderBottomColor: borderCol,
                           borderBottomWidth: idx === vehicles.length - 1 ? 0 : 1,
+                          gap: 10,
                         },
                       ]}
                     >
-                      <View style={{ flex: 1.6 }}>
-                        <Text style={{ fontFamily: F.bold, fontSize: 12.5, color: textPrimary }}>
+                      <View style={tableColStyle(1.6)}>
+                        <Text style={{ fontFamily: F.bold, fontSize: 12.5, color: textPrimary }} numberOfLines={1}>
                           {v.brand} {v.model}
                         </Text>
-                        <Text style={{ fontFamily: F.medium, fontSize: 11, color: textSecondary }}>
+                        <Text style={{ fontFamily: F.medium, fontSize: 11, color: textSecondary }} numberOfLines={1}>
                           {v.plate || 'Sin placa'} · {v.vehicleType === 'car' ? 'Carro' : 'Moto'}
                         </Text>
                       </View>
 
-                      <View style={{ flex: 1.4 }}>
+                      <View style={tableColStyle(1.4)}>
                         <Text style={{ fontFamily: F.semibold, fontSize: 12, color: textPrimary }} numberOfLines={1}>
                           {pilot.name}
                         </Text>
-                        <Text style={{ fontFamily: F.regular, fontSize: 10.5, color: textSecondary }}>
+                        <Text style={{ fontFamily: F.regular, fontSize: 10.5, color: textSecondary }} numberOfLines={1}>
                           {pilot.dni}
                         </Text>
                       </View>
 
-                      <Text style={[styles.tdCell, styles.tabularText, { flex: 1.1, textAlign: 'right', fontFamily: F.bold, color: textPrimary }]}>
+                      <Text style={[styles.tdCell, styles.tabularText, tableColStyle(1.1), { textAlign: 'right', fontFamily: F.bold, color: textPrimary }]}>
                         {v.currentOdometer.toLocaleString()} km
                       </Text>
 
-                      <Text style={[styles.tdCell, styles.tabularText, { flex: 1.1, textAlign: 'right', fontFamily: F.semibold, color: textPrimary }]}>
+                      <Text style={[styles.tdCell, styles.tabularText, tableColStyle(1.1), { textAlign: 'right', fontFamily: F.semibold, color: textPrimary }]}>
                         ${maintUSD.toFixed(2)}
                       </Text>
 
-                      <Text style={[styles.tdCell, styles.tabularText, { flex: 1.1, textAlign: 'right', fontFamily: F.semibold, color: '#0EA5E9' }]}>
+                      <Text style={[styles.tdCell, styles.tabularText, tableColStyle(1.1), { textAlign: 'right', fontFamily: F.semibold, color: '#0EA5E9' }]}>
                         ${fuelUSD.toFixed(2)}
                       </Text>
 
-                      <Text style={[styles.tdCell, styles.tabularText, { flex: 1.2, textAlign: 'right', fontFamily: F.extrabold, color: '#10B981' }]}>
+                      <Text style={[styles.tdCell, styles.tabularText, tableColStyle(1.2), { textAlign: 'right', fontFamily: F.extrabold, color: '#10B981' }]}>
                         ${totUSD.toFixed(2)} USD
                       </Text>
 
-                      <Text style={[styles.tdCell, styles.tabularText, { flex: 0.9, textAlign: 'right', color: textSecondary }]}>
+                      <Text style={[styles.tdCell, styles.tabularText, tableColStyle(0.9), { textAlign: 'right', color: textSecondary }]}>
                         ${perKm.toFixed(3)}/km
                       </Text>
 
-                      <View style={{ flex: 1.1, alignItems: 'center' }}>
+                      <View style={[tableColStyle(1.1), { alignItems: 'center' }]}>
                         <TouchableOpacity
                           onPress={() => setReportVehicle(v)}
                           style={{
@@ -1899,7 +1957,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                   );
                 })}
               </View>
-            </ScrollView>
+            </ResponsiveTableScroll>
           </View>
         </View>
       )}
@@ -1944,16 +2002,16 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
               </Text>
             </View>
           ) : (
-            <ScrollView horizontal showsHorizontalScrollIndicator>
-              <View style={{ minWidth: 860, borderWidth: 1, borderColor: borderCol, borderRadius: 12, overflow: 'hidden' }}>
-                <View style={[styles.tableHeaderRow, { backgroundColor: subSurfaceBg, borderBottomColor: borderCol }]}>
-                  <Text style={[styles.thCell, { flex: 1.4, color: textSecondary }]}>VEHÍCULO</Text>
-                  <Text style={[styles.thCell, { flex: 1.6, color: textSecondary }]}>CONCEPTO / COMPONENTE</Text>
-                  <Text style={[styles.thCell, { flex: 0.9, color: textSecondary }]}>FECHA</Text>
-                  <Text style={[styles.thCell, { flex: 1, color: textSecondary, textAlign: 'right' }]}>ODÓMETRO</Text>
-                  <Text style={[styles.thCell, { flex: 0.9, color: textSecondary, textAlign: 'right' }]}>COSTO USD</Text>
-                  <Text style={[styles.thCell, { flex: 1.5, color: textSecondary, paddingLeft: 10 }]}>TALLER / NOTAS</Text>
-                  <Text style={[styles.thCell, { flex: 0.6, color: textSecondary, textAlign: 'center' }]}>ACCIONES</Text>
+            <ResponsiveTableScroll>
+              <View style={{ width: '100%', minWidth: 860, borderWidth: 1, borderColor: borderCol, borderRadius: 12, overflow: 'hidden' }}>
+                <View style={[styles.tableHeaderRow, { backgroundColor: subSurfaceBg, borderBottomColor: borderCol, gap: 10 }]}>
+                  <Text style={[styles.thCell, tableColStyle(1.4), { color: textSecondary }]}>VEHÍCULO</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.6), { color: textSecondary }]}>CONCEPTO / COMPONENTE</Text>
+                  <Text style={[styles.thCell, tableColStyle(0.9), { color: textSecondary }]}>FECHA</Text>
+                  <Text style={[styles.thCell, tableColStyle(1), { color: textSecondary, textAlign: 'right' }]}>ODÓMETRO</Text>
+                  <Text style={[styles.thCell, tableColStyle(0.9), { color: textSecondary, textAlign: 'right' }]}>COSTO USD</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.5), { color: textSecondary }]}>TALLER / NOTAS</Text>
+                  <Text style={[styles.thCell, { width: 64, flexShrink: 0, color: textSecondary, textAlign: 'center' }]}>ACCIONES</Text>
                 </View>
 
                 {vehicleServices.map((s, idx) => {
@@ -1966,41 +2024,43 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                         {
                           borderBottomColor: borderCol,
                           borderBottomWidth: idx === vehicleServices.length - 1 ? 0 : 1,
+                          gap: 10,
                         },
                       ]}
                     >
-                      <View style={{ flex: 1.4 }}>
-                        <Text style={{ fontFamily: F.bold, fontSize: 12.5, color: textPrimary }}>
+                      <View style={tableColStyle(1.4)}>
+                        <Text style={{ fontFamily: F.bold, fontSize: 12.5, color: textPrimary }} numberOfLines={1}>
                           {targetVeh ? `${targetVeh.brand} ${targetVeh.model}` : 'Vehículo'}
                         </Text>
-                        <Text style={{ fontFamily: F.medium, fontSize: 11, color: textSecondary }}>
+                        <Text style={{ fontFamily: F.medium, fontSize: 11, color: textSecondary }} numberOfLines={1}>
                           {targetVeh?.plate || 'Sin placa'}
                         </Text>
                       </View>
 
-                      <View style={{ flex: 1.6, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <View style={[tableColStyle(1.6), { flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
                         <MaterialIcons
                           name={(VEHICLE_COMPONENT_ICONS[s.type] as any) || 'build'}
                           size={16}
                           color={s.type === 'fuel' ? '#0EA5E9' : '#10B981'}
+                          style={{ flexShrink: 0 }}
                         />
-                        <Text style={{ fontFamily: F.semibold, fontSize: 12.5, color: textPrimary }}>
+                        <Text style={{ fontFamily: F.semibold, fontSize: 12.5, color: textPrimary, flexShrink: 1 }} numberOfLines={1}>
                           {VEHICLE_COMPONENT_NAMES[s.type] || s.type}
                           {s.type === 'fuel' && s.liters ? ` (${s.liters} L)` : ''}
                         </Text>
                       </View>
 
-                      <Text style={[styles.tdCell, { flex: 0.9, color: textSecondary }]}>{s.date}</Text>
+                      <Text style={[styles.tdCell, tableColStyle(0.9), { color: textSecondary }]} numberOfLines={1}>{s.date}</Text>
 
-                      <Text style={[styles.tdCell, styles.tabularText, { flex: 1, textAlign: 'right', fontFamily: F.bold, color: textPrimary }]}>
+                      <Text style={[styles.tdCell, styles.tabularText, tableColStyle(1), { textAlign: 'right', fontFamily: F.bold, color: textPrimary }]} numberOfLines={1}>
                         {s.odometer.toLocaleString()} km
                       </Text>
 
-                      <Text style={[styles.tdCell, styles.tabularText, { flex: 0.9, textAlign: 'right', fontFamily: F.bold, color: '#10B981' }]}>
+                      <Text style={[styles.tdCell, styles.tabularText, tableColStyle(0.9), { textAlign: 'right', fontFamily: F.bold, color: '#10B981' }]} numberOfLines={1}>
                         ${(s.costUSD || 0).toFixed(2)}
                       </Text>
 
-                      <View style={{ flex: 1.5, paddingLeft: 10 }}>
+                      <View style={tableColStyle(1.5)}>
                         <Text style={{ fontFamily: F.medium, fontSize: 12, color: textPrimary }} numberOfLines={1}>
                           {s.performedBy || 'Taller'}
                         </Text>
@@ -2011,7 +2071,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                         ) : null}
                       </View>
 
-                      <View style={{ flex: 0.6, alignItems: 'center' }}>
+                      <View style={{ width: 64, flexShrink: 0, alignItems: 'center' }}>
                         <TouchableOpacity
                           onPress={async () => {
                             if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -2027,7 +2087,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                   );
                 })}
               </View>
-            </ScrollView>
+            </ResponsiveTableScroll>
           )}
         </View>
       )}
@@ -2063,14 +2123,14 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
               </Text>
             </View>
           ) : (
-            <ScrollView horizontal showsHorizontalScrollIndicator>
-              <View style={{ minWidth: 780, borderWidth: 1, borderColor: borderCol, borderRadius: 12, overflow: 'hidden' }}>
-                <View style={[styles.tableHeaderRow, { backgroundColor: subSurfaceBg, borderBottomColor: borderCol }]}>
-                  <Text style={[styles.thCell, { flex: 1.5, color: textSecondary }]}>VEHÍCULO</Text>
-                  <Text style={[styles.thCell, { flex: 1.1, color: textSecondary }]}>FECHA LECTURA</Text>
-                  <Text style={[styles.thCell, { flex: 1.2, color: textSecondary, textAlign: 'right' }]}>ODÓMETRO TOTAL</Text>
-                  <Text style={[styles.thCell, { flex: 1, color: textSecondary, textAlign: 'right' }]}>RECORRIDO (+KM)</Text>
-                  <Text style={[styles.thCell, { flex: 2, color: textSecondary, paddingLeft: 12 }]}>NOTAS / CONDUCTOR</Text>
+            <ResponsiveTableScroll>
+              <View style={{ width: '100%', minWidth: 780, borderWidth: 1, borderColor: borderCol, borderRadius: 12, overflow: 'hidden' }}>
+                <View style={[styles.tableHeaderRow, { backgroundColor: subSurfaceBg, borderBottomColor: borderCol, gap: 10 }]}>
+                  <Text style={[styles.thCell, tableColStyle(1.5), { color: textSecondary }]}>VEHÍCULO</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.1), { color: textSecondary }]}>FECHA LECTURA</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.2), { color: textSecondary, textAlign: 'right' }]}>ODÓMETRO TOTAL</Text>
+                  <Text style={[styles.thCell, tableColStyle(1), { color: textSecondary, textAlign: 'right' }]}>RECORRIDO (+KM)</Text>
+                  <Text style={[styles.thCell, tableColStyle(2), { color: textSecondary }]}>NOTAS / CONDUCTOR</Text>
                 </View>
 
                 {vehicleOdometerLogs.map((o, idx) => {
@@ -2083,38 +2143,39 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                         {
                           borderBottomColor: borderCol,
                           borderBottomWidth: idx === vehicleOdometerLogs.length - 1 ? 0 : 1,
+                          gap: 10,
                         },
                       ]}
                     >
-                      <View style={{ flex: 1.5 }}>
-                        <Text style={{ fontFamily: F.bold, fontSize: 12.5, color: textPrimary }}>
+                      <View style={tableColStyle(1.5)}>
+                        <Text style={{ fontFamily: F.bold, fontSize: 12.5, color: textPrimary }} numberOfLines={1}>
                           {targetVeh ? `${targetVeh.brand} ${targetVeh.model}` : 'Vehículo'}
                         </Text>
-                        <Text style={{ fontFamily: F.medium, fontSize: 11, color: textSecondary }}>
+                        <Text style={{ fontFamily: F.medium, fontSize: 11, color: textSecondary }} numberOfLines={1}>
                           {targetVeh?.plate || 'Sin placa'}
                         </Text>
                       </View>
 
-                      <Text style={[styles.tdCell, { flex: 1.1, color: textSecondary }]}>
+                      <Text style={[styles.tdCell, tableColStyle(1.1), { color: textSecondary }]} numberOfLines={1}>
                         {new Date(o.date).toLocaleDateString()}
                       </Text>
 
-                      <Text style={[styles.tdCell, styles.tabularText, { flex: 1.2, textAlign: 'right', fontFamily: F.bold, color: textPrimary }]}>
+                      <Text style={[styles.tdCell, styles.tabularText, tableColStyle(1.2), { textAlign: 'right', fontFamily: F.bold, color: textPrimary }]} numberOfLines={1}>
                         {o.odometer.toLocaleString()} km
                       </Text>
 
-                      <Text style={[styles.tdCell, styles.tabularText, { flex: 1, textAlign: 'right', fontFamily: F.bold, color: '#3B82F6' }]}>
+                      <Text style={[styles.tdCell, styles.tabularText, tableColStyle(1), { textAlign: 'right', fontFamily: F.bold, color: '#3B82F6' }]} numberOfLines={1}>
                         +{o.deltaKm ? o.deltaKm.toLocaleString() : '0'} km
                       </Text>
 
-                      <Text style={[styles.tdCell, { flex: 2, paddingLeft: 12, color: textSecondary, fontSize: 12 }]} numberOfLines={1}>
+                      <Text style={[styles.tdCell, tableColStyle(2), { color: textSecondary, fontSize: 12 }]} numberOfLines={1}>
                         {o.userEmail ? `${o.userEmail} · ` : ''}{o.notes || 'Lectura de odómetro'}
                       </Text>
                     </View>
                   );
                 })}
               </View>
-            </ScrollView>
+            </ResponsiveTableScroll>
           )}
         </View>
       )}
@@ -2199,7 +2260,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                         { backgroundColor: formCatalogOrCustom === 'catalog' ? accentPrimary : subSurfaceBg, borderColor: borderCol },
                       ]}
                     >
-                      <Text style={{ fontFamily: F.bold, fontSize: 11.5, color: formCatalogOrCustom === 'catalog' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
+                      <Text style={{ fontFamily: F.bold, fontSize: 11.5, color: formCatalogOrCustom === 'catalog' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
                         Elegir del Catálogo
                       </Text>
                     </TouchableOpacity>
@@ -2211,7 +2272,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                         { backgroundColor: formCatalogOrCustom === 'custom' ? accentPrimary : subSurfaceBg, borderColor: borderCol },
                       ]}
                     >
-                      <Text style={{ fontFamily: F.bold, fontSize: 11.5, color: formCatalogOrCustom === 'custom' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
+                      <Text style={{ fontFamily: F.bold, fontSize: 11.5, color: formCatalogOrCustom === 'custom' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
                         Ingreso Manual
                       </Text>
                     </TouchableOpacity>
@@ -2386,7 +2447,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                               }}
                               style={[styles.chipBtn, { backgroundColor: sel ? accentPrimary : subSurfaceBg, borderColor: borderCol }]}
                             >
-                              <Text style={{ fontFamily: F.bold, fontSize: 11, color: sel ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
+                              <Text style={{ fontFamily: F.bold, fontSize: 11, color: sel ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
                                 {u.fullName || u.email}
                               </Text>
                             </TouchableOpacity>
@@ -2489,7 +2550,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                 onPress={handleSaveVehicleSubmit}
                 style={[styles.primaryActionBtn, { backgroundColor: accentPrimary }]}
               >
-                <Text style={{ fontFamily: F.bold, fontSize: 12.5, color: isDark ? '#001136' : '#FFFFFF' }}>
+                <Text style={{ fontFamily: F.bold, fontSize: 12.5, color: isDark ? '#09090B' : '#FFFFFF' }}>
                   {editingVehicle ? 'Guardar Cambios' : 'Registrar en Flota'}
                 </Text>
               </TouchableOpacity>
@@ -2682,7 +2743,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                             onPress={() => setServiceType(c)}
                             style={[styles.chipBtn, { backgroundColor: sel ? accentPrimary : subSurfaceBg, borderColor: borderCol }]}
                           >
-                            <Text style={{ fontFamily: F.bold, fontSize: 11, color: sel ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
+                            <Text style={{ fontFamily: F.bold, fontSize: 11, color: sel ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
                               {VEHICLE_COMPONENT_NAMES[c]}
                             </Text>
                           </TouchableOpacity>
@@ -2898,7 +2959,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                           onPress={() => setDocVehicleId(v.id)}
                           style={[styles.chipBtn, { backgroundColor: sel ? accentPrimary : subSurfaceBg, borderColor: borderCol }]}
                         >
-                          <Text style={{ fontFamily: F.bold, fontSize: 11, color: sel ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
+                          <Text style={{ fontFamily: F.bold, fontSize: 11, color: sel ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
                             {v.brand} {v.model} ({v.plate || 'S/P'})
                           </Text>
                         </TouchableOpacity>
@@ -3244,7 +3305,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                 onPress={handleSaveChangePhoto}
                 style={[styles.primaryActionBtn, { backgroundColor: accentPrimary }]}
               >
-                <Text style={{ fontFamily: F.bold, fontSize: 12.5, color: isDark ? '#001136' : '#FFFFFF' }}>
+                <Text style={{ fontFamily: F.bold, fontSize: 12.5, color: isDark ? '#09090B' : '#FFFFFF' }}>
                   Guardar Fotografía
                 </Text>
               </TouchableOpacity>
@@ -3478,7 +3539,7 @@ export const VehiclesSection: React.FC<VehiclesSectionProps> = ({
                 onPress={handleSaveAssignUser}
                 style={[styles.primaryActionBtn, { backgroundColor: accentPrimary }]}
               >
-                <Text style={{ fontFamily: F.bold, fontSize: 12.5, color: isDark ? '#001136' : '#FFFFFF' }}>
+                <Text style={{ fontFamily: F.bold, fontSize: 12.5, color: isDark ? '#09090B' : '#FFFFFF' }}>
                   Guardar Piloto y Ficha
                 </Text>
               </TouchableOpacity>

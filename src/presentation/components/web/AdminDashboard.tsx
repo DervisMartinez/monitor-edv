@@ -17,13 +17,15 @@ import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useMyMoto } from '../../context/MotoContext';
 import { useTheme } from '../../context/ThemeContext';
 import { COMPONENT_NAMES, COMPONENT_ICONS, getServiceStatus } from '../../../constants/telemetry';
-import { Generator, FuelType, GeneratorStatus, Company, Department, AppUser, PowerOutage } from '../../../domain/entities/Generator';
+import { Generator, FuelType, GeneratorStatus, Company, CompanyBusinessType, isRadioCompany, Department, AppUser, AppUserRole, PowerOutage } from '../../../domain/entities/Generator';
 import { GENERATOR_CATALOG } from '../../../data/catalog';
 import { PlantReportModal } from './PlantReportModal';
 import { ImageUploader } from './ImageUploader';
 import { AnalyticsDashboardSection } from './AnalyticsDashboardSection';
 import { VehiclesSection } from './VehiclesSection';
 import { InverterBatterySection } from './InverterBatterySection';
+import { ReceptionSection } from './ReceptionSection';
+import { CompanySubDashboard } from './CompanySubDashboard';
 import { DocumentationSection } from './DocumentationSection';
 import { resolveMediaUri } from '../../../services/localMediaService';
 import {
@@ -32,8 +34,11 @@ import {
   formatSignedPct,
 } from '../../../domain/analytics/fleetAnalytics';
 import { getOutageEndedBy, getOutageStartedBy } from '../../utils/outageActor';
+import { getResponsiveColumns, getWebGridStyle, tableColStyle } from '../../utils/webLayout';
+import { SafeMediaImage } from './SafeMediaImage';
+import { ResponsiveTableScroll } from './ResponsiveTableScroll';
 
-type AdminTab = 'overview' | 'analytics' | 'vehicles' | 'inverters' | 'users' | 'generators' | 'companies' | 'horometers' | 'outages' | 'services' | 'documentation';
+type AdminTab = 'overview' | 'analytics' | 'vehicles' | 'inverters' | 'reception' | 'users' | 'generators' | 'companies' | 'horometers' | 'outages' | 'services' | 'documentation';
 
 export const AdminDashboard: React.FC = () => {
   const { 
@@ -45,6 +50,7 @@ export const AdminDashboard: React.FC = () => {
     services, 
     appUsers, 
     currentUser, 
+    isReceptionUser,
     companies,
     departments,
     saveCompany,
@@ -84,6 +90,13 @@ export const AdminDashboard: React.FC = () => {
     addBatteryReport,
     updateBatteryReport,
     deleteBatteryReport,
+    radioPrograms,
+    receptionEntries,
+    saveRadioProgram,
+    deleteRadioProgram,
+    addReceptionEntry,
+    updateReceptionEntry,
+    deleteReceptionEntry,
     logout 
   } = useMyMoto();
   const { colors, isDark, toggleTheme } = useTheme();
@@ -95,8 +108,13 @@ export const AdminDashboard: React.FC = () => {
   const isMobile = windowWidth < 768;
 
   // Navigation State
-  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [activeTab, setActiveTab] = useState<AdminTab>(isReceptionUser ? 'reception' : 'overview');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  const effectiveActiveTab: AdminTab =
+    isReceptionUser && activeTab !== 'reception' && activeTab !== 'documentation'
+      ? 'reception'
+      : activeTab;
 
   // ==========================================
   // REPORT STATE (EXECUTIVE REPORT MODAL)
@@ -130,7 +148,7 @@ export const AdminDashboard: React.FC = () => {
   const [newUserName, setNewUserName] = useState('');
   const [newUserEmail, setNewUserEmail] = useState('');
   const [newUserPassword, setNewUserPassword] = useState('');
-  const [newUserRole, setNewUserRole] = useState<'operador' | 'tecnico' | 'superadmin'>('operador');
+  const [newUserRole, setNewUserRole] = useState<AppUserRole>('operador');
   const [newUserGenIds, setNewUserGenIds] = useState<string[]>([activeGenerator?.id || 'gen-blue-power-c125']);
   const newUserGenId = newUserGenIds[0] || activeGenerator?.id || 'gen-blue-power-c125';
   const setNewUserGenId = (id: string) => setNewUserGenIds([id]);
@@ -156,7 +174,7 @@ export const AdminDashboard: React.FC = () => {
   // ==========================================
   const [editingUser, setEditingUser] = useState<AppUser | null>(null);
   const [editUserName, setEditUserName] = useState('');
-  const [editUserRole, setEditUserRole] = useState<'operador' | 'tecnico' | 'superadmin'>('operador');
+  const [editUserRole, setEditUserRole] = useState<AppUserRole>('operador');
   const [editUserGenIds, setEditUserGenIds] = useState<string[]>([]);
   const editUserGenId = editUserGenIds[0] || '';
   const setEditUserGenId = (id: string) => setEditUserGenIds([id]);
@@ -229,11 +247,13 @@ export const AdminDashboard: React.FC = () => {
   // COMPANY & DEPARTMENT STATE
   // ==========================================
   const [companySubTab, setCompanySubTab] = useState<'companies' | 'departments'>('companies');
+  const [selectedOrgCompanyId, setSelectedOrgCompanyId] = useState<string | null>(null);
   const [editingCompany, setEditingCompany] = useState<Company | null>(null);
   const [showCompanyModal, setShowCompanyModal] = useState(false);
   const [compName, setCompName] = useState('');
   const [compDesc, setCompDesc] = useState('');
   const [compImage, setCompImage] = useState('');
+  const [compType, setCompType] = useState<CompanyBusinessType>('general');
 
   const [editingDept, setEditingDept] = useState<Department | null>(null);
   const [showDeptModal, setShowDeptModal] = useState(false);
@@ -750,6 +770,7 @@ export const AdminDashboard: React.FC = () => {
     setCompName('');
     setCompDesc('');
     setCompImage('');
+    setCompType('general');
     setShowCompanyModal(true);
   };
 
@@ -758,6 +779,7 @@ export const AdminDashboard: React.FC = () => {
     setCompName(c.name);
     setCompDesc(c.description || '');
     setCompImage(c.imageUrl || '');
+    setCompType(isRadioCompany(c) ? 'radio' : 'general');
     setShowCompanyModal(true);
   };
 
@@ -771,6 +793,7 @@ export const AdminDashboard: React.FC = () => {
       name: compName.trim(),
       description: compDesc.trim(),
       imageUrl: compImage.trim() || undefined,
+      companyType: compType,
       createdAt: editingCompany?.createdAt || new Date().toISOString(),
     };
     await saveCompany(comp);
@@ -784,15 +807,18 @@ export const AdminDashboard: React.FC = () => {
       `¿Deseas eliminar la empresa "${c.name}" de la base de datos?`,
       async () => {
         await deleteCompany(c.id);
+        if (selectedOrgCompanyId === c.id) {
+          setSelectedOrgCompanyId(null);
+        }
         notify('Empresa Eliminada', `Se eliminó "${c.name}".`);
       }
     );
   };
 
-  const handleOpenAddDept = () => {
+  const handleOpenAddDept = (presetCompanyId?: string) => {
     setEditingDept(null);
     setDeptName('');
-    setDeptCompanyId(companies[0]?.id || '');
+    setDeptCompanyId(presetCompanyId || selectedOrgCompanyId || companies[0]?.id || '');
     setDeptDesc('');
     setDeptImage('');
     setShowDeptModal(true);
@@ -836,19 +862,20 @@ export const AdminDashboard: React.FC = () => {
     );
   };
 
-  const bgSidebar = isDark ? '#000b21' : '#F1F4F9';
-  const cardBg = isDark ? '#001136' : '#FFFFFF';
-  const inputBg = isDark ? '#0a2558' : '#F8FAFC';
-  const borderCol = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
+  const bgSidebar = isDark ? '#000000' : '#F1F4F9';
+  const cardBg = isDark ? '#111114' : '#FFFFFF';
+  const inputBg = isDark ? '#18181D' : '#F8FAFC';
+  const borderCol = isDark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.08)';
   const textPrimary = colors.onSurface;
   const textSecondary = colors.onSurfaceVariant;
 
-  const NAV_ITEMS = [
+  const ALL_NAV_ITEMS = [
     { id: 'overview', label: 'Resumen General', icon: 'dashboard' },
     { id: 'analytics', label: 'Estadísticas y Comparativas', icon: 'bar-chart' },
     { id: 'vehicles', label: 'Flota de Vehículos', icon: 'directions-car' },
     { id: 'generators', label: 'Plantas Eléctricas', icon: 'precision-manufacturing' },
     { id: 'inverters', label: 'Inversores & Baterías Must', icon: 'battery-charging-full' },
+    { id: 'reception', label: 'Asistencia y Recepción', icon: 'how-to-reg' },
     { id: 'users', label: 'Crear / Gestionar Usuarios', icon: 'group-add' },
     { id: 'companies', label: 'Empresas & Dptos', icon: 'domain' },
     { id: 'horometers', label: 'Horómetros en Vivo', icon: 'speed' },
@@ -856,6 +883,9 @@ export const AdminDashboard: React.FC = () => {
     { id: 'services', label: 'Mantenimientos', icon: 'build' },
     { id: 'documentation', label: 'Documentación', icon: 'menu-book' },
   ];
+  const NAV_ITEMS = isReceptionUser
+    ? ALL_NAV_ITEMS.filter(item => item.id === 'reception' || item.id === 'documentation')
+    : ALL_NAV_ITEMS;
 
   return (
     <View style={[styles.root, { backgroundColor: colors.surface }]}>
@@ -864,7 +894,7 @@ export const AdminDashboard: React.FC = () => {
       {/* TOPBAR (RESPONSIVE) */}
       {/* ==================================================== */}
       <View style={[styles.topbar, { backgroundColor: cardBg, borderBottomColor: borderCol }]}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
           {/* Mobile Menu Hamburger */}
           {isMobile && (
             <TouchableOpacity 
@@ -876,14 +906,14 @@ export const AdminDashboard: React.FC = () => {
             </TouchableOpacity>
           )}
 
-          {/* Logo Badge (tema claro: azul sobre blanco | tema oscuro: blanco sobre azul marino) */}
+          {/* Logo Badge (tema claro: azul sobre blanco | tema oscuro web: blanco sobre negro puro) */}
           <View
             style={[
               styles.logoBadge,
               {
-                backgroundColor: isDark ? '#0a2558' : '#FFFFFF',
+                backgroundColor: isDark ? '#000000' : '#FFFFFF',
                 borderWidth: 1,
-                borderColor: isDark ? 'rgba(56, 189, 248, 0.32)' : 'rgba(31, 46, 84, 0.16)',
+                borderColor: isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(31, 46, 84, 0.16)',
               },
             ]}
           >
@@ -899,31 +929,52 @@ export const AdminDashboard: React.FC = () => {
           </View>
 
           {/* Title & Subtitle */}
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ fontFamily: F.extrabold, color: textPrimary, fontSize: isMobile ? 14 : 16, letterSpacing: 0.5 }} numberOfLines={1}>
               EMPRESAS DEL VALLE • EDV MONITOR
             </Text>
             {!isMobile && (
               <Text style={{ fontFamily: F.medium, color: textSecondary, fontSize: 11 }} numberOfLines={1}>
-                Panel de Superusuario & Gestión de Plantas Eléctricas
+                {isReceptionUser
+                  ? 'Panel de Recepción, Invitados y Prensa · Radio América'
+                  : 'Panel de Superusuario & Gestión de Plantas Eléctricas'}
               </Text>
             )}
           </View>
         </View>
 
         {/* Right Actions */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: isMobile ? 8 : 12 }}>
-          {/* Superuser Badge */}
-          <View style={[styles.superBadge, { backgroundColor: 'rgba(245, 158, 11, 0.15)' }]}>
-            <MaterialIcons name="admin-panel-settings" size={15} color="#F59E0B" />
-            <Text style={{ fontFamily: F.bold, color: '#F59E0B', fontSize: isMobile ? 10 : 11 }}>
-              SUPERUSUARIO
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: isMobile ? 8 : 10, flexShrink: 0 }}>
+          {/* Active Role Badge */}
+          <View
+            style={[
+              styles.superBadge,
+              {
+                backgroundColor: isReceptionUser
+                  ? 'rgba(13, 148, 136, 0.16)'
+                  : 'rgba(245, 158, 11, 0.15)',
+              },
+            ]}
+          >
+            <MaterialIcons
+              name={isReceptionUser ? 'support-agent' : 'admin-panel-settings'}
+              size={15}
+              color={isReceptionUser ? '#0D9488' : '#F59E0B'}
+            />
+            <Text
+              style={{
+                fontFamily: F.bold,
+                color: isReceptionUser ? '#0D9488' : '#F59E0B',
+                fontSize: isMobile ? 10 : 11,
+              }}
+            >
+              {isReceptionUser ? 'RECEPCIÓN' : 'SUPERUSUARIO'}
             </Text>
           </View>
 
-          {/* User Email (Desktop/Tablet only) */}
-          {!isMobile && (
-            <Text style={{ fontFamily: F.semibold, color: textPrimary, fontSize: 12 }}>
+          {/* User Email (Wide Desktop only) */}
+          {isWide && (
+            <Text style={{ fontFamily: F.semibold, color: textPrimary, fontSize: 12 }} numberOfLines={1}>
               {currentUser?.email || 'admin@empresasdelvalle.com'}
             </Text>
           )}
@@ -934,7 +985,7 @@ export const AdminDashboard: React.FC = () => {
             style={[
               styles.topbarIconBtn,
               {
-                backgroundColor: activeTab === 'documentation' ? colors.primary : inputBg,
+                backgroundColor: effectiveActiveTab === 'documentation' ? colors.primary : inputBg,
               },
             ]}
             activeOpacity={0.7}
@@ -943,7 +994,7 @@ export const AdminDashboard: React.FC = () => {
             <MaterialIcons
               name="menu-book"
               size={18}
-              color={activeTab === 'documentation' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary}
+              color={effectiveActiveTab === 'documentation' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary}
             />
           </TouchableOpacity>
 
@@ -977,7 +1028,7 @@ export const AdminDashboard: React.FC = () => {
           <View style={[styles.sidebar, { backgroundColor: bgSidebar, borderRightColor: borderCol, width: isWide ? 250 : 70 }]}>
             <View style={{ paddingVertical: 14, gap: 6 }}>
               {NAV_ITEMS.map(tab => {
-                const isSelected = activeTab === tab.id;
+                const isSelected = effectiveActiveTab === tab.id;
                 return (
                   <TouchableOpacity
                     key={tab.id}
@@ -991,12 +1042,12 @@ export const AdminDashboard: React.FC = () => {
                     <MaterialIcons 
                       name={tab.icon as any} 
                       size={20} 
-                      color={isSelected ? (isDark ? '#001136' : '#FFFFFF') : textSecondary} 
+                      color={isSelected ? (isDark ? '#09090B' : '#FFFFFF') : textSecondary} 
                     />
                     {isWide && (
                       <Text style={{
                         fontFamily: isSelected ? F.bold : F.semibold,
-                        color: isSelected ? (isDark ? '#001136' : '#FFFFFF') : textPrimary,
+                        color: isSelected ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary,
                         fontSize: 13,
                       }}>
                         {tab.label}
@@ -1019,7 +1070,7 @@ export const AdminDashboard: React.FC = () => {
             <View style={[styles.mobileDrawerContent, { backgroundColor: bgSidebar, borderRightColor: borderCol }]}>
               <View style={{ paddingVertical: 14, gap: 6 }}>
                 {NAV_ITEMS.map(tab => {
-                  const isSelected = activeTab === tab.id;
+                  const isSelected = effectiveActiveTab === tab.id;
                   return (
                     <TouchableOpacity
                       key={tab.id}
@@ -1036,11 +1087,11 @@ export const AdminDashboard: React.FC = () => {
                       <MaterialIcons 
                         name={tab.icon as any} 
                         size={20} 
-                        color={isSelected ? (isDark ? '#001136' : '#FFFFFF') : textSecondary} 
+                        color={isSelected ? (isDark ? '#09090B' : '#FFFFFF') : textSecondary} 
                       />
                       <Text style={{
                         fontFamily: isSelected ? F.bold : F.semibold,
-                        color: isSelected ? (isDark ? '#001136' : '#FFFFFF') : textPrimary,
+                        color: isSelected ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary,
                         fontSize: 13,
                       }}>
                         {tab.label}
@@ -1059,11 +1110,12 @@ export const AdminDashboard: React.FC = () => {
           contentContainerStyle={{ padding: isMobile ? 14 : 24, paddingBottom: 60 }}
           showsVerticalScrollIndicator={false}
         >
+          <View style={{ width: '100%', maxWidth: 1440, alignSelf: 'center' }}>
 
           {/* ==================================================== */}
           {/* TAB 1: OVERVIEW (RESUMEN GENERAL) */}
           {/* ==================================================== */}
-          {activeTab === 'overview' && (
+          {!isReceptionUser && effectiveActiveTab === 'overview' && (
             <View>
               <Text style={{ fontFamily: F.extrabold, color: textPrimary, fontSize: isMobile ? 20 : 24, marginBottom: 4 }}>
                 Centro de Operaciones y Resumen Ejecutivo
@@ -1072,8 +1124,8 @@ export const AdminDashboard: React.FC = () => {
                 Visualización centralizada de plantas eléctricas, reportes de operadores y estado de la red.
               </Text>
 
-              {/* KPI Cards Grid */}
-              <View style={styles.kpiGrid}>
+              {/* KPI Cards Grid (3x2 desktop / 2x3 tablet / 1x6 mobile) */}
+              <View style={getWebGridStyle(getResponsiveColumns(windowWidth, { mobile: 1, tablet: 2, desktop: 3, tabletBreakpoint: 680, desktopBreakpoint: 1100 }), 14)}>
                 <View style={[styles.kpiCard, { backgroundColor: cardBg, borderLeftColor: colors.primary }]}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                     <Text style={{ fontFamily: F.semibold, color: textSecondary, fontSize: 11 }}>PLANTAS MONITOREADAS</Text>
@@ -1167,19 +1219,35 @@ export const AdminDashboard: React.FC = () => {
               <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 17, marginTop: 28, marginBottom: 14 }}>
                 Plantas Eléctricas Activas en Sistema
               </Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
+              <View
+                style={
+                  generators.length === 0
+                    ? { width: '100%' }
+                    : getWebGridStyle(
+                        getResponsiveColumns(windowWidth, {
+                          mobile: 1,
+                          tablet: 2,
+                          desktop: 2,
+                          tabletBreakpoint: 820,
+                          desktopBreakpoint: 1024,
+                          itemCount: generators.length,
+                        }),
+                        14
+                      )
+                }
+              >
                 {generators.length === 0 ? (
                   <View style={[styles.emptyFilterBox, { backgroundColor: cardBg, borderColor: borderCol, width: '100%', padding: 28 }]}>
                     <MaterialCommunityIcons name="engine-off" size={36} color={textSecondary} style={{ opacity: 0.5, marginBottom: 8 }} />
-                    <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 14 }}>
+                    <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 14, textAlign: 'center' }}>
                       No hay plantas eléctricas registradas en la base de datos de Supabase.
                     </Text>
                     <TouchableOpacity
                       style={[styles.addPlantBtn, { backgroundColor: colors.primary, marginTop: 12 }]}
                       onPress={() => setActiveTab('generators')}
                     >
-                      <MaterialIcons name="add" size={16} color={isDark ? '#001136' : '#FFFFFF'} />
-                      <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF', fontSize: 12 }}>
+                      <MaterialIcons name="add" size={16} color={isDark ? '#09090B' : '#FFFFFF'} />
+                      <Text style={{ fontFamily: F.bold, color: isDark ? '#09090B' : '#FFFFFF', fontSize: 12 }}>
                         Anexar Planta en Flota
                       </Text>
                     </TouchableOpacity>
@@ -1189,26 +1257,27 @@ export const AdminDashboard: React.FC = () => {
                   const remaining = Math.max(0, (gen.lastServiceHours + gen.serviceIntervalHours) - gen.currentHours);
                   const status = getServiceStatus(remaining);
                   return (
-                    <View key={gen.id} style={[styles.plantCard, { backgroundColor: cardBg, width: isWide ? '48.5%' : '100%', borderColor: borderCol, borderWidth: 1 }]}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                          <View style={[styles.plantIconCircle, { backgroundColor: isDark ? 'rgba(189,210,254,0.12)' : 'rgba(0,17,54,0.08)' }]}>
-                            {gen.customImageUri || gen.imageUrl ? (
-                              <Image source={{ uri: resolveMediaUri(gen.customImageUri || gen.imageUrl) }} style={{ width: 34, height: 34, borderRadius: 17 }} resizeMode="cover" />
-                            ) : (
-                              <MaterialCommunityIcons name="engine" size={22} color={colors.primary} />
-                            )}
+                    <View key={gen.id} style={[styles.plantCard, { backgroundColor: cardBg, width: '100%', borderColor: borderCol, borderWidth: 1 }]}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
+                          <View style={[styles.plantIconCircle, { backgroundColor: isDark ? 'rgba(189,210,254,0.12)' : 'rgba(0,17,54,0.08)', overflow: 'hidden' }]}>
+                            <SafeMediaImage
+                              uri={gen.customImageUri || gen.imageUrl ? resolveMediaUri(gen.customImageUri || gen.imageUrl) : null}
+                              style={{ width: 34, height: 34, borderRadius: 17 }}
+                              resizeMode="cover"
+                              fallback={<MaterialCommunityIcons name="engine" size={22} color={colors.primary} />}
+                            />
                           </View>
-                          <View style={{ flex: 1 }}>
+                          <View style={{ flex: 1, minWidth: 0 }}>
                             <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 14 }} numberOfLines={1}>
                               {gen.name}
                             </Text>
-                            <Text style={{ fontFamily: F.medium, color: textSecondary, fontSize: 11 }}>
+                            <Text style={{ fontFamily: F.medium, color: textSecondary, fontSize: 11 }} numberOfLines={1}>
                               {gen.brand} {gen.model} • {gen.capacityKva} kVA • {gen.fuelType.toUpperCase()}
                             </Text>
                           </View>
                         </View>
-                        <View style={[styles.statusPill, { backgroundColor: `${status.color}20` }]}>
+                        <View style={[styles.statusPill, { backgroundColor: `${status.color}20`, flexShrink: 0 }]}>
                           <Text style={{ fontFamily: F.bold, color: status.color, fontSize: 10 }}>
                             {status.label}
                           </Text>
@@ -1311,24 +1380,24 @@ export const AdminDashboard: React.FC = () => {
                     }}
                     activeOpacity={0.85}
                   >
-                    <MaterialIcons name="bar-chart" size={16} color={isDark ? '#001136' : '#FFFFFF'} />
-                    <Text style={{ fontFamily: F.bold, fontSize: 12, color: isDark ? '#001136' : '#FFFFFF' }}>
+                    <MaterialIcons name="bar-chart" size={16} color={isDark ? '#09090B' : '#FFFFFF'} />
+                    <Text style={{ fontFamily: F.bold, fontSize: 12, color: isDark ? '#09090B' : '#FFFFFF' }}>
                       Ver Estadísticas Completas
                     </Text>
                   </TouchableOpacity>
                 </View>
 
-                <View style={{ flexDirection: isMobile ? 'column' : 'row', gap: 14 }}>
+                <View style={getWebGridStyle(isWide ? 2 : 1, 14)}>
                   {/* Promedio de Cortes por Empresa */}
-                  <View style={[styles.formPanel, { flex: 1, backgroundColor: cardBg, borderColor: borderCol, marginBottom: 0, padding: 18 }]}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <View style={[styles.formPanel, { backgroundColor: cardBg, borderColor: borderCol, marginBottom: 0, padding: 18 }]}>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
                         <MaterialIcons name="domain" size={18} color="#F59E0B" />
-                        <Text style={{ fontFamily: F.bold, fontSize: 14.5, color: textPrimary }}>
+                        <Text style={{ fontFamily: F.bold, fontSize: 14.5, color: textPrimary, flexShrink: 1 }}>
                           Promedios de Corte por Empresa
                         </Text>
                       </View>
-                      <Text style={{ fontFamily: F.semibold, fontSize: 11, color: textSecondary, fontVariant: ['tabular-nums'] }}>
+                      <Text style={{ fontFamily: F.semibold, fontSize: 11, color: textSecondary, fontVariant: ['tabular-nums'], flexShrink: 0 }}>
                         Red: {formatMinutesDuration(fleetOverviewAnalytics.overview.networkAvgOutageMinutes)}/corte
                       </Text>
                     </View>
@@ -1386,15 +1455,15 @@ export const AdminDashboard: React.FC = () => {
                   </View>
 
                   {/* Uso Promedio & Comparativa de Plantas */}
-                  <View style={[styles.formPanel, { flex: 1, backgroundColor: cardBg, borderColor: borderCol, marginBottom: 0, padding: 18 }]}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <View style={[styles.formPanel, { backgroundColor: cardBg, borderColor: borderCol, marginBottom: 0, padding: 18 }]}>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
                         <MaterialCommunityIcons name="chart-bar" size={18} color="#3B82F6" />
-                        <Text style={{ fontFamily: F.bold, fontSize: 14.5, color: textPrimary }}>
+                        <Text style={{ fontFamily: F.bold, fontSize: 14.5, color: textPrimary, flexShrink: 1 }}>
                           Comparativa de Uso por Planta
                         </Text>
                       </View>
-                      <Text style={{ fontFamily: F.semibold, fontSize: 11, color: textSecondary, fontVariant: ['tabular-nums'] }}>
+                      <Text style={{ fontFamily: F.semibold, fontSize: 11, color: textSecondary, fontVariant: ['tabular-nums'], flexShrink: 0 }}>
                         Prom: {fleetOverviewAnalytics.overview.avgHorometerHours.toFixed(1)} h
                       </Text>
                     </View>
@@ -1556,6 +1625,29 @@ export const AdminDashboard: React.FC = () => {
           )}
 
           {/* ==================================================== */}
+          {/* TAB 1E: ASISTENCIA Y RECEPCIÓN                      */}
+          {/* ==================================================== */}
+          {effectiveActiveTab === 'reception' && (
+            <ReceptionSection
+              entries={receptionEntries}
+              radioPrograms={radioPrograms}
+              departments={departments}
+              currentUser={currentUser}
+              onAddEntry={addReceptionEntry}
+              onUpdateEntry={updateReceptionEntry}
+              onDeleteEntry={deleteReceptionEntry}
+              isDark={isDark}
+              colors={{
+                primary: colors.primary,
+                onSurface: colors.onSurface,
+                onSurfaceVariant: colors.onSurfaceVariant,
+                surface: colors.surface,
+              }}
+              onNotify={notify}
+            />
+          )}
+
+          {/* ==================================================== */}
           {/* TAB 2: GESTIÓN DE USUARIOS */}
           {/* ==================================================== */}
           {activeTab === 'users' && (
@@ -1576,13 +1668,29 @@ export const AdminDashboard: React.FC = () => {
                   </Text>
                 </View>
 
-                <View style={styles.formGrid}>
-                  <View style={{ flex: 1, minWidth: isMobile ? '100%' : 220 }}>
+                <View
+                  style={
+                    Platform.OS === 'web'
+                      ? ({
+                          display: 'grid',
+                          gridTemplateColumns:
+                            windowWidth >= 1220
+                              ? '1.1fr 1.2fr 1fr auto'
+                              : isMobile
+                              ? '1fr'
+                              : 'repeat(2, minmax(0, 1fr))',
+                          gap: 12,
+                          alignItems: 'end',
+                        } as any)
+                      : styles.formGrid
+                  }
+                >
+                  <View style={{ minWidth: 0 }}>
                     <Text style={[styles.label, { fontFamily: F.semibold, color: textSecondary }]}>
                       Nombre y Apellido del Operador:
                     </Text>
                     <TextInput
-                      style={[styles.input, { backgroundColor: inputBg, color: textPrimary, fontFamily: F.medium }]}
+                      style={[styles.input, { backgroundColor: inputBg, color: textPrimary, fontFamily: F.medium, height: 40 }]}
                       value={newUserName}
                       onChangeText={setNewUserName}
                       placeholder="Ej: Carlos Mendoza"
@@ -1590,12 +1698,12 @@ export const AdminDashboard: React.FC = () => {
                     />
                   </View>
 
-                  <View style={{ flex: 1, minWidth: isMobile ? '100%' : 220 }}>
+                  <View style={{ minWidth: 0 }}>
                     <Text style={[styles.label, { fontFamily: F.semibold, color: textSecondary }]}>
                       Correo Electrónico (Login):
                     </Text>
                     <TextInput
-                      style={[styles.input, { backgroundColor: inputBg, color: textPrimary, fontFamily: F.medium }]}
+                      style={[styles.input, { backgroundColor: inputBg, color: textPrimary, fontFamily: F.medium, height: 40 }]}
                       value={newUserEmail}
                       onChangeText={setNewUserEmail}
                       placeholder="carlos@empresa.com"
@@ -1605,12 +1713,12 @@ export const AdminDashboard: React.FC = () => {
                     />
                   </View>
 
-                  <View style={{ flex: 1, minWidth: isMobile ? '100%' : 180 }}>
+                  <View style={{ minWidth: 0 }}>
                     <Text style={[styles.label, { fontFamily: F.semibold, color: textSecondary }]}>
                       Contraseña Provisional:
                     </Text>
                     <TextInput
-                      style={[styles.input, { backgroundColor: inputBg, color: textPrimary, fontFamily: F.medium }]}
+                      style={[styles.input, { backgroundColor: inputBg, color: textPrimary, fontFamily: F.medium, height: 40 }]}
                       value={newUserPassword}
                       onChangeText={setNewUserPassword}
                       placeholder="Mínimo 6 caracteres"
@@ -1619,23 +1727,23 @@ export const AdminDashboard: React.FC = () => {
                     />
                   </View>
 
-                  <View style={{ flex: 1, minWidth: isMobile ? '100%' : 180 }}>
+                  <View style={{ minWidth: 0 }}>
                     <Text style={[styles.label, { fontFamily: F.semibold, color: textSecondary }]}>
                       Rol en el Sistema:
                     </Text>
-                    <View style={{ flexDirection: 'row', gap: 6 }}>
-                      {(['operador', 'tecnico', 'superadmin'] as const).map((r) => (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center', minHeight: 40 }}>
+                      {(['operador', 'tecnico', 'recepcion', 'superadmin'] as const).map((r) => (
                         <TouchableOpacity
                           key={r}
                           style={[
                             styles.roleChip,
-                            { backgroundColor: inputBg },
+                            { backgroundColor: inputBg, borderWidth: 1, borderColor: newUserRole === r ? colors.primary : borderCol, height: 40, justifyContent: 'center', alignItems: 'center' },
                             newUserRole === r && { backgroundColor: colors.primary }
                           ]}
                           onPress={() => setNewUserRole(r)}
                         >
-                          <Text style={{ fontFamily: F.bold, fontSize: 11, color: newUserRole === r ? (isDark ? '#001136' : '#FFFFFF') : textSecondary }}>
-                            {r.toUpperCase()}
+                          <Text style={{ fontFamily: F.bold, fontSize: 11, color: newUserRole === r ? (isDark ? '#09090B' : '#FFFFFF') : textSecondary }}>
+                            {r === 'recepcion' ? 'RECEPCIÓN' : r.toUpperCase()}
                           </Text>
                         </TouchableOpacity>
                       ))}
@@ -1644,165 +1752,172 @@ export const AdminDashboard: React.FC = () => {
                 </View>
 
                 {/* Asignación de Plantas a Cargo para Operadores y Técnicos (Selección Múltiple) */}
-                <View style={{ marginTop: 14 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <View style={{ marginTop: 16 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
                       <MaterialCommunityIcons name="engine" size={16} color={colors.primary} />
-                      <Text style={[styles.label, { fontFamily: F.bold, color: textPrimary, marginBottom: 0 }]}>
+                      <Text style={[styles.label, { fontFamily: F.bold, color: textPrimary, marginBottom: 0, flexShrink: 1 }]}>
                         Plantas a su Cargo (Selección Múltiple):
                       </Text>
                     </View>
-                    <Text style={{ fontFamily: F.semibold, color: colors.primary, fontSize: 11 }}>
-                      {newUserGenIds.length} asignada{newUserGenIds.length > 1 ? 's' : ''}
-                    </Text>
-                  </View>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 4 }}>
-                    <View style={{ flexDirection: 'row', gap: 8 }}>
-                      {generators.map((g) => {
-                        const isSel = newUserGenIds.includes(g.id);
-                        return (
-                          <TouchableOpacity
-                            key={g.id}
-                            style={[
-                              styles.chipBtn,
-                              { backgroundColor: inputBg, borderColor: isSel ? colors.primary : borderCol },
-                              isSel && { backgroundColor: colors.primary, borderWidth: 1 }
-                            ]}
-                            onPress={() => {
-                              toggleNewUserGenId(g.id);
-                              if (g.companyId) setNewUserCompanyId(g.companyId);
-                              if (g.departmentId) setNewUserDeptId(g.departmentId);
-                            }}
-                          >
-                            <MaterialCommunityIcons 
-                              name={isSel ? "check-circle" : "engine"} 
-                              size={14} 
-                              color={isSel ? (isDark ? '#001136' : '#FFFFFF') : textSecondary} 
-                            />
-                            <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
-                              {g.name}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
+                    <View style={{ backgroundColor: isDark ? 'rgba(56,189,248,0.14)' : 'rgba(31,46,84,0.08)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, flexShrink: 0 }}>
+                      <Text style={{ fontFamily: F.bold, color: colors.primary, fontSize: 11 }}>
+                        {newUserGenIds.length} asignada{newUserGenIds.length === 1 ? '' : 's'}
+                      </Text>
                     </View>
-                  </ScrollView>
+                  </View>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {generators.map((g) => {
+                      const isSel = newUserGenIds.includes(g.id);
+                      return (
+                        <TouchableOpacity
+                          key={g.id}
+                          style={[
+                            styles.chipBtn,
+                            { backgroundColor: inputBg, borderColor: isSel ? colors.primary : borderCol },
+                            isSel && { backgroundColor: colors.primary }
+                          ]}
+                          onPress={() => {
+                            toggleNewUserGenId(g.id);
+                            if (g.companyId) setNewUserCompanyId(g.companyId);
+                            if (g.departmentId) setNewUserDeptId(g.departmentId);
+                          }}
+                        >
+                          <MaterialCommunityIcons 
+                            name={isSel ? "check-circle" : "engine"} 
+                            size={14} 
+                            color={isSel ? (isDark ? '#09090B' : '#FFFFFF') : textSecondary} 
+                          />
+                          <Text style={{ fontFamily: F.bold, fontSize: 11.5, color: isSel ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
+                            {g.name}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
                 </View>
 
-                {/* Organización: Empresa y Departamento */}
-                <View style={{ flexDirection: isMobile ? 'column' : 'row', gap: 14, marginTop: 14 }}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.label, { fontFamily: F.semibold, color: textSecondary }]}>
-                      Empresa Asociada:
-                    </Text>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                      <View style={{ flexDirection: 'row', gap: 6 }}>
-                        {companies.map((c) => {
-                          const isSel = (newUserCompanyId || companies[0]?.id) === c.id;
-                          return (
-                            <TouchableOpacity
-                              key={c.id}
-                              style={[
-                                styles.chipBtn,
-                                { backgroundColor: inputBg, borderColor: isSel ? colors.primary : borderCol },
-                                isSel && { backgroundColor: colors.primary, borderWidth: 1 }
-                              ]}
-                              onPress={() => setNewUserCompanyId(c.id)}
-                            >
-                              <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
-                                {c.name}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-                    </ScrollView>
+                {/* Organización: Empresa Asociada */}
+                <View style={{ marginTop: 16 }}>
+                  <Text style={[styles.label, { fontFamily: F.bold, color: textPrimary, marginBottom: 8 }]}>
+                    Empresa Asociada:
+                  </Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {companies.map((c) => {
+                      const isSel = (newUserCompanyId || companies[0]?.id) === c.id;
+                      return (
+                        <TouchableOpacity
+                          key={c.id}
+                          style={[
+                            styles.chipBtn,
+                            { backgroundColor: inputBg, borderColor: isSel ? colors.primary : borderCol },
+                            isSel && { backgroundColor: colors.primary }
+                          ]}
+                          onPress={() => setNewUserCompanyId(c.id)}
+                        >
+                          <MaterialIcons
+                            name="business"
+                            size={13}
+                            color={isSel ? (isDark ? '#09090B' : '#FFFFFF') : textSecondary}
+                          />
+                          <Text style={{ fontFamily: F.bold, fontSize: 11.5, color: isSel ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
+                            {c.name}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
                   </View>
+                </View>
 
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.label, { fontFamily: F.semibold, color: textSecondary }]}>
-                      Departamento:
-                    </Text>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                      <View style={{ flexDirection: 'row', gap: 6 }}>
-                        {departments.map((d) => {
-                          const isSel = (newUserDeptId || departments[0]?.id) === d.id;
-                          return (
-                            <TouchableOpacity
-                              key={d.id}
-                              style={[
-                                styles.chipBtn,
-                                { backgroundColor: inputBg, borderColor: isSel ? colors.primary : borderCol },
-                                isSel && { backgroundColor: colors.primary, borderWidth: 1 }
-                              ]}
-                              onPress={() => setNewUserDeptId(d.id)}
-                            >
-                              <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
-                                {d.name}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-                    </ScrollView>
+                {/* Organización: Departamento */}
+                <View style={{ marginTop: 16 }}>
+                  <Text style={[styles.label, { fontFamily: F.bold, color: textPrimary, marginBottom: 8 }]}>
+                    Departamento:
+                  </Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {departments.map((d) => {
+                      const isSel = (newUserDeptId || departments[0]?.id) === d.id;
+                      return (
+                        <TouchableOpacity
+                          key={d.id}
+                          style={[
+                            styles.chipBtn,
+                            { backgroundColor: inputBg, borderColor: isSel ? '#00ae78' : borderCol },
+                            isSel && { backgroundColor: '#00ae78' }
+                          ]}
+                          onPress={() => setNewUserDeptId(d.id)}
+                        >
+                          <MaterialIcons
+                            name="folder-special"
+                            size={13}
+                            color={isSel ? '#FFFFFF' : textSecondary}
+                          />
+                          <Text style={{ fontFamily: F.bold, fontSize: 11.5, color: isSel ? '#FFFFFF' : textPrimary }}>
+                            {d.name}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
                   </View>
                 </View>
 
                 {/* Selector de Vehículos Asignados (Habilita Módulo Móvil 8082) */}
-                <View style={{ marginBottom: 14 }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                    <Text style={[styles.label, { color: textSecondary, marginBottom: 0 }]}>
+                <View style={{ marginTop: 16 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                    <Text style={[styles.label, { fontFamily: F.bold, color: textPrimary, marginBottom: 0, flexShrink: 1 }]}>
                       Vehículo(s) Corporativo(s) a Cargo (Opcional):
                     </Text>
-                    <Text style={{ fontFamily: F.semibold, color: '#8B5CF6', fontSize: 11 }}>
-                      {newUserVehicleIds.length} asignado{newUserVehicleIds.length === 1 ? '' : 's'}
-                    </Text>
+                    <View style={{ backgroundColor: 'rgba(139, 92, 246, 0.12)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, flexShrink: 0 }}>
+                      <Text style={{ fontFamily: F.bold, color: '#8B5CF6', fontSize: 11 }}>
+                        {newUserVehicleIds.length} asignado{newUserVehicleIds.length === 1 ? '' : 's'}
+                      </Text>
+                    </View>
                   </View>
                   {vehicles.length === 0 ? (
                     <Text style={{ fontFamily: F.regular, color: textSecondary, fontSize: 11.5 }}>
                       No hay vehículos registrados aún en el módulo Vehículos Corporativos.
                     </Text>
                   ) : (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                      <View style={{ flexDirection: 'row', gap: 8 }}>
-                        {vehicles.map(v => {
-                          const isSel = newUserVehicleIds.includes(v.id);
-                          return (
-                            <TouchableOpacity
-                              key={v.id}
-                              style={[
-                                styles.chipBtn,
-                                { backgroundColor: inputBg, borderColor: isSel ? '#8B5CF6' : borderCol },
-                                isSel && { backgroundColor: '#8B5CF6', borderWidth: 1 },
-                              ]}
-                              onPress={() => toggleNewUserVehicleId(v.id)}
-                            >
-                              <MaterialIcons
-                                name={v.vehicleType === 'car' ? 'directions-car' : 'two-wheeler'}
-                                size={14}
-                                color={isSel ? '#FFFFFF' : textSecondary}
-                              />
-                              <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? '#FFFFFF' : textPrimary }}>
-                                {v.brand} {v.model}{v.plate ? ` (${v.plate})` : ''}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-                    </ScrollView>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                      {vehicles.map(v => {
+                        const isSel = newUserVehicleIds.includes(v.id);
+                        return (
+                          <TouchableOpacity
+                            key={v.id}
+                            style={[
+                              styles.chipBtn,
+                              { backgroundColor: inputBg, borderColor: isSel ? '#8B5CF6' : borderCol },
+                              isSel && { backgroundColor: '#8B5CF6' },
+                            ]}
+                            onPress={() => toggleNewUserVehicleId(v.id)}
+                          >
+                            <MaterialIcons
+                              name={v.vehicleType === 'car' ? 'directions-car' : 'two-wheeler'}
+                              size={14}
+                              color={isSel ? '#FFFFFF' : textSecondary}
+                            />
+                            <Text style={{ fontFamily: F.bold, fontSize: 11.5, color: isSel ? '#FFFFFF' : textPrimary }}>
+                              {v.brand} {v.model}{v.plate ? ` (${v.plate})` : ''}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
                   )}
                 </View>
 
-                <TouchableOpacity 
-                  style={[styles.submitUserBtn, { backgroundColor: colors.primary }]}
-                  onPress={handleCreateUser}
-                  activeOpacity={0.85}
-                >
-                  <MaterialIcons name="check" size={18} color={isDark ? '#001136' : '#FFFFFF'} />
-                  <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF', fontSize: 13 }}>
-                    Crear y Habilitar Usuario para la App
-                  </Text>
-                </TouchableOpacity>
+                <View style={{ marginTop: 18, paddingTop: 14, borderTopWidth: 1, borderTopColor: borderCol, alignItems: isMobile ? 'stretch' : 'center' }}>
+                  <TouchableOpacity 
+                    style={[styles.submitUserBtn, { backgroundColor: colors.primary, marginTop: 0, alignSelf: isMobile ? 'stretch' : 'center', minWidth: isMobile ? undefined : 280 }]}
+                    onPress={handleCreateUser}
+                    activeOpacity={0.85}
+                  >
+                    <MaterialIcons name="check" size={18} color={isDark ? '#09090B' : '#FFFFFF'} />
+                    <Text style={{ fontFamily: F.bold, color: isDark ? '#09090B' : '#FFFFFF', fontSize: 13 }}>
+                      Crear y Habilitar Usuario para la App
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
 
               {/* Tabla de Usuarios Existentes */}
@@ -1810,60 +1925,88 @@ export const AdminDashboard: React.FC = () => {
                 Usuarios Registrados en el Sistema ({appUsers.length})
               </Text>
 
-              <ScrollView horizontal showsHorizontalScrollIndicator={true} style={[styles.tableCard, { backgroundColor: cardBg }]}>
-                <View style={{ minWidth: 900 }}>
-                  <View style={[styles.tableHeader, { borderBottomColor: borderCol }]}>
-                    <Text style={[styles.th, { flex: 2, fontFamily: F.bold, color: textSecondary }]}>NOMBRE COMPLETO</Text>
-                    <Text style={[styles.th, { flex: 2, fontFamily: F.bold, color: textSecondary }]}>CORREO ELECTRÓNICO</Text>
-                    <Text style={[styles.th, { flex: 1.2, fontFamily: F.bold, color: textSecondary }]}>ROL</Text>
-                    <Text style={[styles.th, { flex: 2.2, fontFamily: F.bold, color: textSecondary }]}>PLANTA A SU CARGO</Text>
-                    <Text style={[styles.th, { flex: 1.8, fontFamily: F.bold, color: textSecondary }]}>EMPRESA / DEPTO</Text>
-                    <Text style={[styles.th, { flex: 1.2, textAlign: 'right', fontFamily: F.bold, color: textSecondary }]}>ACCIONES</Text>
+              <ResponsiveTableScroll
+                style={[styles.tableCard, { backgroundColor: cardBg, borderWidth: 1, borderColor: borderCol }]}
+              >
+                <View style={{ width: '100%', minWidth: 1020 }}>
+                  <View style={[styles.tableHeader, { borderBottomColor: borderCol, gap: 14, alignItems: 'center' }]}>
+                    <Text style={[styles.th, tableColStyle(2.1), { fontFamily: F.bold, color: textSecondary }]}>NOMBRE COMPLETO</Text>
+                    <Text style={[styles.th, tableColStyle(2.3), { fontFamily: F.bold, color: textSecondary }]}>CORREO ELECTRÓNICO</Text>
+                    <Text style={[styles.th, { width: 112, flexShrink: 0, fontFamily: F.bold, color: textSecondary, textAlign: 'center' }]}>ROL</Text>
+                    <Text style={[styles.th, tableColStyle(2.2), { fontFamily: F.bold, color: textSecondary }]}>PLANTA A SU CARGO</Text>
+                    <Text style={[styles.th, tableColStyle(1.9), { fontFamily: F.bold, color: textSecondary }]}>EMPRESA / DEPTO</Text>
+                    <Text style={[styles.th, { width: 84, flexShrink: 0, textAlign: 'center', fontFamily: F.bold, color: textSecondary }]}>ACCIONES</Text>
                   </View>
 
                   {appUsers.map((u) => {
                     const assignedGen = generators.find(g => g.id === u.assignedGeneratorId);
                     return (
-                      <View key={u.id} style={[styles.tableRow, { borderBottomColor: borderCol }]}>
-                        <View style={{ flex: 2, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                          <View style={styles.userTableAvatar}>
+                      <View key={u.id} style={[styles.tableRow, { borderBottomColor: borderCol, gap: 14 }]}>
+                        <View style={[tableColStyle(2.1), { flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
+                          <View style={[styles.userTableAvatar, { flexShrink: 0 }]}>
                             <MaterialIcons name="person" size={16} color="#FFFFFF" />
                           </View>
-                          <View style={{ flex: 1 }}>
-                            <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 13 }}>
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 13 }} numberOfLines={2}>
                               {u.fullName}
                             </Text>
                             {(u.dni || u.phone) && (
-                              <Text style={{ fontFamily: F.regular, color: textSecondary, fontSize: 10.5 }}>
+                              <Text style={{ fontFamily: F.regular, color: textSecondary, fontSize: 10.5 }} numberOfLines={1}>
                                 {u.dni ? `C.I: ${u.dni}` : ''} {u.phone ? `· ${u.phone}` : ''} {u.bloodType ? `(${u.bloodType})` : ''}
                               </Text>
                             )}
                           </View>
                         </View>
 
-                        <Text style={{ flex: 2, fontFamily: F.medium, color: textSecondary, fontSize: 12 }}>
-                          {u.email}
-                        </Text>
+                        <View style={tableColStyle(2.3)}>
+                          <Text style={{ fontFamily: F.medium, color: textSecondary, fontSize: 12 }} numberOfLines={1} ellipsizeMode="tail">
+                            {u.email}
+                          </Text>
+                        </View>
 
-                        <View style={{ flex: 1.2 }}>
-                          <View style={[styles.roleTag, { backgroundColor: u.role === 'superadmin' ? 'rgba(245, 158, 11, 0.15)' : 'rgba(37, 99, 235, 0.15)' }]}>
-                            <Text style={{ fontFamily: F.bold, color: u.role === 'superadmin' ? '#F59E0B' : colors.primary, fontSize: 10 }}>
-                              {u.role.toUpperCase()}
+                        <View style={{ width: 112, flexShrink: 0, alignItems: 'center', justifyContent: 'center' }}>
+                          <View
+                            style={[
+                              styles.roleTag,
+                              {
+                                alignSelf: 'center',
+                                backgroundColor:
+                                  u.role === 'superadmin'
+                                    ? 'rgba(245, 158, 11, 0.15)'
+                                    : u.role === 'recepcion'
+                                      ? 'rgba(13, 148, 136, 0.15)'
+                                      : 'rgba(37, 99, 235, 0.15)',
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={{
+                                fontFamily: F.bold,
+                                color:
+                                  u.role === 'superadmin'
+                                    ? '#F59E0B'
+                                    : u.role === 'recepcion'
+                                      ? '#0D9488'
+                                      : colors.primary,
+                                fontSize: 10,
+                              }}
+                            >
+                              {u.role === 'recepcion' ? 'RECEPCIÓN' : u.role.toUpperCase()}
                             </Text>
                           </View>
                         </View>
 
                         {/* Planta(s) a su cargo */}
-                        <View style={{ flex: 2.2, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          <MaterialCommunityIcons name="engine" size={16} color={colors.primary} />
-                          <View style={{ flex: 1 }}>
-                            <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 12 }} numberOfLines={1}>
+                        <View style={[tableColStyle(2.2), { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
+                          <MaterialCommunityIcons name="engine" size={16} color={colors.primary} style={{ flexShrink: 0 }} />
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 12 }} numberOfLines={1} ellipsizeMode="tail">
                               {u.assignedGeneratorIds && u.assignedGeneratorIds.length > 1
                                 ? `${u.assignedGeneratorIds.length} Plantas: ${u.assignedGeneratorName || generators.filter(g => u.assignedGeneratorIds?.includes(g.id)).map(g => g.name).join(', ')}`
                                 : (u.assignedGeneratorName || assignedGen?.name || 'Sin Asignar')}
                             </Text>
                             {u.assignedGeneratorIds && u.assignedGeneratorIds.length > 1 && (
-                              <Text style={{ fontFamily: F.medium, color: colors.primary, fontSize: 10 }}>
+                              <Text style={{ fontFamily: F.medium, color: colors.primary, fontSize: 10 }} numberOfLines={1}>
                                 Múltiples unidades asignadas
                               </Text>
                             )}
@@ -1872,8 +2015,8 @@ export const AdminDashboard: React.FC = () => {
                               if (userVehicles.length === 0) return null;
                               return (
                                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
-                                  <MaterialIcons name="directions-car" size={12} color="#8B5CF6" />
-                                  <Text style={{ fontFamily: F.semibold, color: '#8B5CF6', fontSize: 10 }} numberOfLines={1}>
+                                  <MaterialIcons name="directions-car" size={12} color="#8B5CF6" style={{ flexShrink: 0 }} />
+                                  <Text style={{ fontFamily: F.semibold, color: '#8B5CF6', fontSize: 10, flexShrink: 1 }} numberOfLines={1} ellipsizeMode="tail">
                                     {userVehicles.map(v => `${v.brand} ${v.model}`).join(', ')}
                                   </Text>
                                 </View>
@@ -1883,19 +2026,19 @@ export const AdminDashboard: React.FC = () => {
                         </View>
 
                         {/* Empresa / Depto */}
-                        <View style={{ flex: 1.8 }}>
-                          <Text style={{ fontFamily: F.semibold, color: textPrimary, fontSize: 11 }} numberOfLines={1}>
+                        <View style={tableColStyle(1.9)}>
+                          <Text style={{ fontFamily: F.semibold, color: textPrimary, fontSize: 11.5 }} numberOfLines={1} ellipsizeMode="tail">
                             {u.companyName || assignedGen?.companyName || 'Empresas del Valle'}
                           </Text>
                           {(u.departmentName || assignedGen?.departmentName) && (
-                            <Text style={{ fontFamily: F.regular, color: textSecondary, fontSize: 10 }} numberOfLines={1}>
+                            <Text style={{ fontFamily: F.regular, color: textSecondary, fontSize: 10.5 }} numberOfLines={1} ellipsizeMode="tail">
                               {u.departmentName || assignedGen?.departmentName}
                             </Text>
                           )}
                         </View>
 
-                        {/* Acciones */}
-                        <View style={{ flex: 1.2, flexDirection: 'row', justifyContent: 'flex-end', gap: 8, alignItems: 'center' }}>
+                        {/* Acciones (alineación uniforme con slot fijo) */}
+                        <View style={{ width: 84, flexShrink: 0, flexDirection: 'row', justifyContent: 'center', gap: 8, alignItems: 'center' }}>
                           <TouchableOpacity 
                             onPress={() => handleOpenEditUser(u)}
                             style={[styles.smallIconBtn, { backgroundColor: isDark ? 'rgba(189,210,254,0.1)' : 'rgba(0,17,54,0.06)' }]}
@@ -1903,7 +2046,7 @@ export const AdminDashboard: React.FC = () => {
                             <MaterialIcons name="edit" size={16} color={colors.primary} />
                           </TouchableOpacity>
 
-                          {u.role !== 'superadmin' && (
+                          {u.role !== 'superadmin' ? (
                             <TouchableOpacity 
                               onPress={() => {
                                 confirmAction(
@@ -1919,13 +2062,15 @@ export const AdminDashboard: React.FC = () => {
                             >
                               <MaterialIcons name="delete-outline" size={16} color="#EF4444" />
                             </TouchableOpacity>
+                          ) : (
+                            <View style={{ width: 32, height: 32 }} />
                           )}
                         </View>
                       </View>
                     );
                   })}
                 </View>
-              </ScrollView>
+              </ResponsiveTableScroll>
             </View>
           )}
 
@@ -1941,14 +2086,16 @@ export const AdminDashboard: React.FC = () => {
                 Visualiza en tiempo real cada actualización de horas ingresada por operadores desde la aplicación móvil.
               </Text>
 
-              <ScrollView horizontal showsHorizontalScrollIndicator={true} style={[styles.tableCard, { backgroundColor: cardBg }]}>
-                <View style={{ minWidth: 700 }}>
-                  <View style={[styles.tableHeader, { borderBottomColor: borderCol }]}>
-                    <Text style={[styles.th, { flex: 2, fontFamily: F.bold, color: textSecondary }]}>HORÓMETRO REPORTADO</Text>
-                    <Text style={[styles.th, { flex: 1.5, fontFamily: F.bold, color: textSecondary }]}>CONSUMO (DELTA)</Text>
-                    <Text style={[styles.th, { flex: 2, fontFamily: F.bold, color: textSecondary }]}>OPERADOR</Text>
-                    <Text style={[styles.th, { flex: 1.8, fontFamily: F.bold, color: textSecondary }]}>FECHA / HORA</Text>
-                    <Text style={[styles.th, { flex: 2.5, fontFamily: F.bold, color: textSecondary }]}>OBSERVACIONES</Text>
+              <ResponsiveTableScroll
+                style={[styles.tableCard, { backgroundColor: cardBg, borderWidth: 1, borderColor: borderCol }]}
+              >
+                <View style={{ width: '100%', minWidth: 820 }}>
+                  <View style={[styles.tableHeader, { borderBottomColor: borderCol, gap: 14, alignItems: 'center' }]}>
+                    <Text style={[styles.th, tableColStyle(1.8), { fontFamily: F.bold, color: textSecondary }]}>HORÓMETRO</Text>
+                    <Text style={[styles.th, tableColStyle(1.4), { fontFamily: F.bold, color: textSecondary }]}>CONSUMO (DELTA)</Text>
+                    <Text style={[styles.th, tableColStyle(2.3), { fontFamily: F.bold, color: textSecondary }]}>OPERADOR</Text>
+                    <Text style={[styles.th, tableColStyle(1.7), { fontFamily: F.bold, color: textSecondary }]}>FECHA / HORA</Text>
+                    <Text style={[styles.th, tableColStyle(2.4), { fontFamily: F.bold, color: textSecondary }]}>OBSERVACIONES</Text>
                   </View>
 
                   {horometerLogs.length === 0 ? (
@@ -1963,38 +2110,44 @@ export const AdminDashboard: React.FC = () => {
                     </View>
                   ) : (
                     horometerLogs.map((log) => (
-                      <View key={log.id} style={[styles.tableRow, { borderBottomColor: borderCol }]}>
-                        <View style={{ flex: 2, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                          <MaterialIcons name="speed" size={18} color={colors.primary} />
-                          <Text style={{ fontFamily: F.extrabold, color: textPrimary, fontSize: 14 }}>
+                      <View key={log.id} style={[styles.tableRow, { borderBottomColor: borderCol, gap: 14 }]}>
+                        <View style={[tableColStyle(1.8), { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
+                          <MaterialIcons name="speed" size={18} color={colors.primary} style={{ flexShrink: 0 }} />
+                          <Text style={{ fontFamily: F.extrabold, color: textPrimary, fontSize: 14, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
                             {log.hours.toFixed(1)} h
                           </Text>
                         </View>
 
-                        <View style={{ flex: 1.5 }}>
+                        <View style={tableColStyle(1.4)}>
                           <View style={[styles.deltaBadge, { backgroundColor: 'rgba(16, 185, 129, 0.15)' }]}>
-                            <Text style={{ fontFamily: F.bold, color: '#10B981', fontSize: 11 }}>
+                            <Text style={{ fontFamily: F.bold, color: '#10B981', fontSize: 11, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
                               +{log.deltaHours.toFixed(1)} hrs
                             </Text>
                           </View>
                         </View>
 
-                        <Text style={{ flex: 2, fontFamily: F.medium, color: textPrimary, fontSize: 12 }}>
-                          {log.userEmail || 'Operador'}
-                        </Text>
+                        <View style={tableColStyle(2.3)}>
+                          <Text style={{ fontFamily: F.medium, color: textPrimary, fontSize: 12 }} numberOfLines={1} ellipsizeMode="tail">
+                            {log.userEmail || 'Operador'}
+                          </Text>
+                        </View>
 
-                        <Text style={{ flex: 1.8, fontFamily: F.regular, color: textSecondary, fontSize: 11 }}>
-                          {new Date(log.date).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
-                        </Text>
+                        <View style={tableColStyle(1.7)}>
+                          <Text style={{ fontFamily: F.regular, color: textSecondary, fontSize: 11.5, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
+                            {new Date(log.date).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+                          </Text>
+                        </View>
 
-                        <Text style={{ flex: 2.5, fontFamily: F.regular, color: textSecondary, fontSize: 12 }}>
-                          {log.notes || 'Operación regular'}
-                        </Text>
+                        <View style={tableColStyle(2.4)}>
+                          <Text style={{ fontFamily: F.regular, color: textSecondary, fontSize: 12 }} numberOfLines={2}>
+                            {log.notes || 'Operación regular'}
+                          </Text>
+                        </View>
                       </View>
                     ))
                   )}
                 </View>
-              </ScrollView>
+              </ResponsiveTableScroll>
             </View>
           )}
 
@@ -2035,16 +2188,16 @@ export const AdminDashboard: React.FC = () => {
                     style={[styles.addPlantBtn, { backgroundColor: colors.primary }]}
                     onPress={() => handleOpenAddOutage()}
                   >
-                    <MaterialIcons name="add" size={18} color={isDark ? '#001136' : '#FFFFFF'} />
-                    <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF', fontSize: 12 }}>
-                      + Anexar Corte Eléctrico
+                    <MaterialIcons name="add" size={18} color={isDark ? '#09090B' : '#FFFFFF'} />
+                    <Text style={{ fontFamily: F.bold, color: isDark ? '#09090B' : '#FFFFFF', fontSize: 12 }}>
+                      Anexar Corte Eléctrico
                     </Text>
                   </TouchableOpacity>
                 </View>
               </View>
 
               {/* KPI Bar for Outages */}
-              <View style={[styles.kpiRowOutages, { marginBottom: 16 }]}>
+              <View style={[getWebGridStyle(isMobile ? 1 : isTablet ? 2 : 4, 12), { marginBottom: 16 }]}>
                 <View style={[styles.miniStatBox, { backgroundColor: cardBg, borderColor: borderCol }]}>
                   <Text style={{ fontFamily: F.bold, color: textSecondary, fontSize: 11 }}>TOTAL REGISTRADOS</Text>
                   <Text style={{ fontFamily: F.extrabold, color: colors.primary, fontSize: 20, marginTop: 2 }}>
@@ -2081,10 +2234,10 @@ export const AdminDashboard: React.FC = () => {
 
               {/* Filter Row for Outages */}
               <View style={[styles.fleetFilterCard, { backgroundColor: cardBg, borderColor: borderCol, marginBottom: 16 }]}>
-                <View style={{ flexDirection: isMobile ? 'column' : 'row', gap: 16, alignItems: isMobile ? 'flex-start' : 'center', justifyContent: 'space-between' }}>
+                <View style={{ gap: 12 }}>
                   {/* Status Filter */}
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <Text style={{ fontFamily: F.bold, color: textSecondary, fontSize: 11 }}>Filtrar Estado:</Text>
+                    <Text style={{ fontFamily: F.bold, color: textSecondary, fontSize: 11 }}>ESTADO:</Text>
                     <TouchableOpacity
                       style={[
                         styles.filterChip,
@@ -2093,7 +2246,7 @@ export const AdminDashboard: React.FC = () => {
                       ]}
                       onPress={() => setSelectedOutageFilter('all')}
                     >
-                      <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedOutageFilter === 'all' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
+                      <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedOutageFilter === 'all' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
                         Todos ({outages.length})
                       </Text>
                     </TouchableOpacity>
@@ -2107,7 +2260,7 @@ export const AdminDashboard: React.FC = () => {
                       onPress={() => setSelectedOutageFilter('active')}
                     >
                       <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedOutageFilter === 'active' ? '#FFFFFF' : textPrimary }}>
-                        🔴 Activos ({outages.filter(o => !o.endTime).length})
+                        Activos ({outages.filter(o => !o.endTime).length})
                       </Text>
                     </TouchableOpacity>
 
@@ -2120,65 +2273,63 @@ export const AdminDashboard: React.FC = () => {
                       onPress={() => setSelectedOutageFilter('resolved')}
                     >
                       <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedOutageFilter === 'resolved' ? '#FFFFFF' : textPrimary }}>
-                        🟢 Restablecidos ({outages.filter(o => o.endTime).length})
+                        Restablecidos ({outages.filter(o => o.endTime).length})
                       </Text>
                     </TouchableOpacity>
                   </View>
 
-                  {/* Generator Filter */}
+                  {/* Generator Filter (wrapped cleanly) */}
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <Text style={{ fontFamily: F.bold, color: textSecondary, fontSize: 11 }}>Por Planta:</Text>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                      <View style={{ flexDirection: 'row', gap: 6 }}>
+                    <Text style={{ fontFamily: F.bold, color: textSecondary, fontSize: 11 }}>POR PLANTA:</Text>
+                    <TouchableOpacity
+                      style={[
+                        styles.filterChip,
+                        { backgroundColor: inputBg, borderColor: selectedOutageGenFilter === 'all' ? colors.primary : borderCol },
+                        selectedOutageGenFilter === 'all' && { backgroundColor: colors.primary, borderWidth: 1 }
+                      ]}
+                      onPress={() => setSelectedOutageGenFilter('all')}
+                    >
+                      <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedOutageGenFilter === 'all' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
+                        Todas
+                      </Text>
+                    </TouchableOpacity>
+                    {generators.map(g => {
+                      const count = outages.filter(o => o.generatorId === g.id).length;
+                      const isSel = selectedOutageGenFilter === g.id;
+                      return (
                         <TouchableOpacity
+                          key={g.id}
                           style={[
                             styles.filterChip,
-                            { backgroundColor: inputBg, borderColor: selectedOutageGenFilter === 'all' ? colors.primary : borderCol },
-                            selectedOutageGenFilter === 'all' && { backgroundColor: colors.primary, borderWidth: 1 }
+                            { backgroundColor: inputBg, borderColor: isSel ? colors.primary : borderCol },
+                            isSel && { backgroundColor: colors.primary, borderWidth: 1 }
                           ]}
-                          onPress={() => setSelectedOutageGenFilter('all')}
+                          onPress={() => setSelectedOutageGenFilter(g.id)}
                         >
-                          <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedOutageGenFilter === 'all' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
-                            Todas
+                          <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
+                            {g.name} ({count})
                           </Text>
                         </TouchableOpacity>
-                        {generators.map(g => {
-                          const count = outages.filter(o => o.generatorId === g.id).length;
-                          const isSel = selectedOutageGenFilter === g.id;
-                          return (
-                            <TouchableOpacity
-                              key={g.id}
-                              style={[
-                                styles.filterChip,
-                                { backgroundColor: inputBg, borderColor: isSel ? colors.primary : borderCol },
-                                isSel && { backgroundColor: colors.primary, borderWidth: 1 }
-                              ]}
-                              onPress={() => setSelectedOutageGenFilter(g.id)}
-                            >
-                              <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
-                                {g.name} ({count})
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-                    </ScrollView>
+                      );
+                    })}
                   </View>
                 </View>
               </View>
 
               {/* Table / List of Outages */}
-              <ScrollView horizontal showsHorizontalScrollIndicator={true} style={[styles.tableCard, { backgroundColor: cardBg }]}>
-                <View style={{ minWidth: 960 }}>
-                  <View style={[styles.tableHeader, { borderBottomColor: borderCol }]}>
-                    <Text style={[styles.th, { flex: 1.8, fontFamily: F.bold, color: textSecondary }]}>ESTADO DEL CORTE</Text>
-                    <Text style={[styles.th, { flex: 2.2, fontFamily: F.bold, color: textSecondary }]}>PLANTA ELÉCTRICA</Text>
-                    <Text style={[styles.th, { flex: 2, fontFamily: F.bold, color: textSecondary }]}>INICIO DEL APAGÓN</Text>
-                    <Text style={[styles.th, { flex: 2, fontFamily: F.bold, color: textSecondary }]}>RESTABLECIMIENTO</Text>
-                    <Text style={[styles.th, { flex: 1.4, fontFamily: F.bold, color: textSecondary }]}>DURACIÓN</Text>
-                    <Text style={[styles.th, { flex: 1.4, fontFamily: F.bold, color: textSecondary }]}>ATS AUTO</Text>
-                    <Text style={[styles.th, { flex: 2.4, fontFamily: F.bold, color: textSecondary }]}>NOTAS / CAUSA</Text>
-                    <Text style={[styles.th, { flex: 1.6, textAlign: 'right', fontFamily: F.bold, color: textSecondary }]}>ACCIONES</Text>
+              <ResponsiveTableScroll
+                style={[styles.tableCard, { backgroundColor: cardBg, borderWidth: 1, borderColor: borderCol }]}
+              >
+                <View style={{ width: '100%', minWidth: 960 }}>
+                  <View style={[styles.tableHeader, { borderBottomColor: borderCol, gap: 10, alignItems: 'center' }]}>
+                    <Text style={[styles.th, tableColStyle(1.4), { fontFamily: F.bold, color: textSecondary }]}>ESTADO</Text>
+                    <Text style={[styles.th, tableColStyle(2.1), { fontFamily: F.bold, color: textSecondary }]}>PLANTA ELÉCTRICA</Text>
+                    <Text style={[styles.th, tableColStyle(1.9), { fontFamily: F.bold, color: textSecondary }]}>INICIO DEL APAGÓN</Text>
+                    <Text style={[styles.th, tableColStyle(1.9), { fontFamily: F.bold, color: textSecondary }]}>RESTABLECIMIENTO</Text>
+                    <Text style={[styles.th, tableColStyle(1.3), { fontFamily: F.bold, color: textSecondary }]}>DURACIÓN</Text>
+                    <Text style={[styles.th, tableColStyle(1.1), { fontFamily: F.bold, color: textSecondary }]}>ATS AUTO</Text>
+                    <Text style={[styles.th, tableColStyle(2.0), { fontFamily: F.bold, color: textSecondary }]}>NOTAS / CAUSA</Text>
+                    <Text style={[styles.th, { width: 108, flexShrink: 0, textAlign: 'center', fontFamily: F.bold, color: textSecondary }]}>ACCIONES</Text>
                   </View>
 
                   {filteredOutages.length === 0 ? (
@@ -2194,9 +2345,9 @@ export const AdminDashboard: React.FC = () => {
                         style={[styles.addPlantBtn, { backgroundColor: colors.primary, marginTop: 14 }]}
                         onPress={() => handleOpenAddOutage()}
                       >
-                        <MaterialIcons name="add" size={17} color={isDark ? '#001136' : '#FFFFFF'} />
-                        <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF', fontSize: 12 }}>
-                          + Anexar Corte Eléctrico
+                        <MaterialIcons name="add" size={17} color={isDark ? '#09090B' : '#FFFFFF'} />
+                        <Text style={{ fontFamily: F.bold, color: isDark ? '#09090B' : '#FFFFFF', fontSize: 12 }}>
+                          Anexar Corte Eléctrico
                         </Text>
                       </TouchableOpacity>
                     </View>
@@ -2206,12 +2357,12 @@ export const AdminDashboard: React.FC = () => {
                       const matchGen = generators.find(g => g.id === o.generatorId);
 
                       return (
-                        <View key={o.id} style={[styles.tableRow, { borderBottomColor: borderCol }]}>
+                        <View key={o.id} style={[styles.tableRow, { borderBottomColor: borderCol, gap: 10 }]}>
                           {/* Estado */}
-                          <View style={{ flex: 1.8, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                            <View style={[styles.statusDot, { backgroundColor: isActive ? '#EF4444' : '#10B981' }]} />
-                            <View>
-                              <Text style={{ fontFamily: F.bold, color: isActive ? '#EF4444' : '#10B981', fontSize: 11 }}>
+                          <View style={[tableColStyle(1.4), { flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
+                            <View style={[styles.statusDot, { backgroundColor: isActive ? '#EF4444' : '#10B981', flexShrink: 0 }]} />
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                              <Text style={{ fontFamily: F.bold, color: isActive ? '#EF4444' : '#10B981', fontSize: 10.5 }} numberOfLines={1}>
                                 {isActive ? 'CORTE ACTIVO' : 'RESTABLECIDO'}
                               </Text>
                               {isActive && (
@@ -2223,75 +2374,81 @@ export const AdminDashboard: React.FC = () => {
                           </View>
 
                           {/* Planta Asociada */}
-                          <View style={{ flex: 2.2 }}>
-                            <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 12 }} numberOfLines={1}>
+                          <View style={tableColStyle(2.1)}>
+                            <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 12 }} numberOfLines={1} ellipsizeMode="tail">
                               {matchGen?.name || 'Planta No Identificada'}
                             </Text>
-                            <Text style={{ fontFamily: F.medium, color: textSecondary, fontSize: 10 }}>
+                            <Text style={{ fontFamily: F.medium, color: textSecondary, fontSize: 10 }} numberOfLines={1}>
                               {matchGen?.companyName || 'Empresas del Valle'}
                             </Text>
                           </View>
 
                           {/* Inicio Apagón */}
-                          <View style={{ flex: 2 }}>
-                            <Text style={{ fontFamily: F.medium, color: textPrimary, fontSize: 12 }}>
+                          <View style={tableColStyle(1.9)}>
+                            <Text style={{ fontFamily: F.medium, color: textPrimary, fontSize: 11.5, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
                               {new Date(o.startTime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
                             </Text>
-                            <Text style={{ fontFamily: F.semibold, color: '#F59E0B', fontSize: 10, marginTop: 2 }} numberOfLines={1}>
+                            <Text style={{ fontFamily: F.semibold, color: '#F59E0B', fontSize: 10, marginTop: 2 }} numberOfLines={1} ellipsizeMode="tail">
                               Notificó: {getOutageStartedBy(o, appUsers)}
                             </Text>
                           </View>
 
                           {/* Restablecimiento */}
-                          <View style={{ flex: 2 }}>
-                            <Text style={{ fontFamily: F.medium, color: isActive ? '#EF4444' : textSecondary, fontSize: 12 }}>
-                              {o.endTime ? new Date(o.endTime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '⚡ En curso...'}
+                          <View style={tableColStyle(1.9)}>
+                            <Text style={{ fontFamily: F.medium, color: isActive ? '#EF4444' : textSecondary, fontSize: 11.5, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
+                              {o.endTime ? new Date(o.endTime).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'En curso...'}
                             </Text>
                             {o.endTime && (
-                              <Text style={{ fontFamily: F.semibold, color: '#10B981', fontSize: 10, marginTop: 2 }} numberOfLines={1}>
+                              <Text style={{ fontFamily: F.semibold, color: '#10B981', fontSize: 10, marginTop: 2 }} numberOfLines={1} ellipsizeMode="tail">
                                 Notificó: {getOutageEndedBy(o, appUsers) || 'Registrado'}
                               </Text>
                             )}
                           </View>
 
                           {/* Duración */}
-                          <Text style={{ flex: 1.4, fontFamily: F.extrabold, color: isActive ? '#EF4444' : colors.primary, fontSize: 12 }}>
-                            {o.durationMinutes ? `${o.durationMinutes} min (${(o.durationMinutes / 60).toFixed(1)}h)` : 'Calculando...'}
-                          </Text>
+                          <View style={tableColStyle(1.3)}>
+                            <Text style={{ fontFamily: F.extrabold, color: isActive ? '#EF4444' : colors.primary, fontSize: 11.5, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
+                              {o.durationMinutes ? `${o.durationMinutes} min (${(o.durationMinutes / 60).toFixed(1)}h)` : 'Calculando...'}
+                            </Text>
+                          </View>
 
                           {/* Auto Start */}
-                          <View style={{ flex: 1.4 }}>
-                            <Text style={{ fontFamily: F.semibold, color: o.generatorStarted ? '#10B981' : '#F59E0B', fontSize: 11 }}>
-                              {o.generatorStarted ? '✅ Sí (ATS)' : '⚠️ Manual'}
+                          <View style={tableColStyle(1.1)}>
+                            <Text style={{ fontFamily: F.semibold, color: o.generatorStarted ? '#10B981' : '#F59E0B', fontSize: 11 }} numberOfLines={1}>
+                              {o.generatorStarted ? 'Sí (ATS)' : 'Manual'}
                             </Text>
                           </View>
 
                           {/* Notas */}
-                          <Text style={{ flex: 2.4, fontFamily: F.regular, color: textSecondary, fontSize: 11 }} numberOfLines={2}>
-                            {o.notes || 'Falla en red general Corpoelec'}
-                          </Text>
+                          <View style={tableColStyle(2.0)}>
+                            <Text style={{ fontFamily: F.regular, color: textSecondary, fontSize: 11 }} numberOfLines={2}>
+                              {o.notes || 'Falla en red general Corpoelec'}
+                            </Text>
+                          </View>
 
-                          {/* Acciones */}
-                          <View style={{ flex: 1.6, flexDirection: 'row', justifyContent: 'flex-end', gap: 6, alignItems: 'center' }}>
-                            {isActive && (
+                          {/* Acciones (ancho fijo alineado) */}
+                          <View style={{ width: 108, flexShrink: 0, flexDirection: 'row', justifyContent: 'flex-end', gap: 6, alignItems: 'center' }}>
+                            {isActive ? (
                               <TouchableOpacity
                                 onPress={() => handleFinalizeOutage(o)}
-                                style={[styles.smallActionBtn, { backgroundColor: 'rgba(16, 185, 129, 0.15)' }]}
+                                style={[styles.smallIconBtn, { backgroundColor: 'rgba(16, 185, 129, 0.15)' }]}
                               >
                                 <MaterialIcons name="power" size={15} color="#10B981" />
                               </TouchableOpacity>
+                            ) : (
+                              <View style={{ width: 32, height: 32 }} />
                             )}
 
                             <TouchableOpacity
                               onPress={() => handleOpenEditOutage(o)}
-                              style={[styles.smallActionBtn, { backgroundColor: isDark ? 'rgba(189,210,254,0.1)' : 'rgba(0,17,54,0.06)' }]}
+                              style={[styles.smallIconBtn, { backgroundColor: isDark ? 'rgba(189,210,254,0.1)' : 'rgba(0,17,54,0.06)' }]}
                             >
                               <MaterialIcons name="edit" size={15} color={colors.primary} />
                             </TouchableOpacity>
 
                             <TouchableOpacity
                               onPress={() => handleDeleteOutage(o)}
-                              style={[styles.smallActionBtn, { backgroundColor: 'rgba(239, 68, 68, 0.1)' }]}
+                              style={[styles.smallIconBtn, { backgroundColor: 'rgba(239, 68, 68, 0.1)' }]}
                             >
                               <MaterialIcons name="delete-outline" size={15} color="#EF4444" />
                             </TouchableOpacity>
@@ -2301,7 +2458,7 @@ export const AdminDashboard: React.FC = () => {
                     })
                   )}
                 </View>
-              </ScrollView>
+              </ResponsiveTableScroll>
             </View>
           )}
 
@@ -2317,15 +2474,17 @@ export const AdminDashboard: React.FC = () => {
                 Historial de servicios realizados a las plantas eléctricas sin cargos ni anexos financieros.
               </Text>
 
-              <ScrollView horizontal showsHorizontalScrollIndicator={true} style={[styles.tableCard, { backgroundColor: cardBg }]}>
-                <View style={{ minWidth: 720 }}>
-                  <View style={[styles.tableHeader, { borderBottomColor: borderCol }]}>
-                    <Text style={[styles.th, { flex: 2, fontFamily: F.bold, color: textSecondary }]}>PLANTA</Text>
-                    <Text style={[styles.th, { flex: 2.2, fontFamily: F.bold, color: textSecondary }]}>TIPO DE SERVICIO</Text>
-                    <Text style={[styles.th, { flex: 1.3, fontFamily: F.bold, color: textSecondary }]}>HORÓMETRO</Text>
-                    <Text style={[styles.th, { flex: 1.5, fontFamily: F.bold, color: textSecondary }]}>FECHA</Text>
-                    <Text style={[styles.th, { flex: 2, fontFamily: F.bold, color: textSecondary }]}>TÉCNICO</Text>
-                    <Text style={[styles.th, { flex: 2.5, fontFamily: F.bold, color: textSecondary }]}>DETALLE TÉCNICO</Text>
+              <ResponsiveTableScroll
+                style={[styles.tableCard, { backgroundColor: cardBg, borderWidth: 1, borderColor: borderCol }]}
+              >
+                <View style={{ width: '100%', minWidth: 820 }}>
+                  <View style={[styles.tableHeader, { borderBottomColor: borderCol, gap: 14, alignItems: 'center' }]}>
+                    <Text style={[styles.th, tableColStyle(2.0), { fontFamily: F.bold, color: textSecondary }]}>PLANTA</Text>
+                    <Text style={[styles.th, tableColStyle(2.2), { fontFamily: F.bold, color: textSecondary }]}>TIPO DE SERVICIO</Text>
+                    <Text style={[styles.th, tableColStyle(1.3), { fontFamily: F.bold, color: textSecondary }]}>HORÓMETRO</Text>
+                    <Text style={[styles.th, tableColStyle(1.5), { fontFamily: F.bold, color: textSecondary }]}>FECHA</Text>
+                    <Text style={[styles.th, tableColStyle(1.8), { fontFamily: F.bold, color: textSecondary }]}>TÉCNICO</Text>
+                    <Text style={[styles.th, tableColStyle(2.4), { fontFamily: F.bold, color: textSecondary }]}>DETALLE TÉCNICO</Text>
                   </View>
 
                   {services.length === 0 ? (
@@ -2339,39 +2498,52 @@ export const AdminDashboard: React.FC = () => {
                       </Text>
                     </View>
                   ) : (
-                    services.map((s) => (
-                      <View key={s.id} style={[styles.tableRow, { borderBottomColor: borderCol }]}>
-                        <Text style={{ flex: 2, fontFamily: F.bold, color: textPrimary, fontSize: 12 }}>
-                          Planta Principal
-                        </Text>
+                    services.map((s) => {
+                      const matchGen = generators.find((g) => g.id === s.generatorId);
+                      return (
+                        <View key={s.id} style={[styles.tableRow, { borderBottomColor: borderCol, gap: 14 }]}>
+                          <View style={tableColStyle(2.0)}>
+                            <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 12 }} numberOfLines={1} ellipsizeMode="tail">
+                              {matchGen?.name || 'Planta Principal'}
+                            </Text>
+                          </View>
 
-                        <View style={{ flex: 2.2, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          <MaterialIcons name={(COMPONENT_ICONS[s.serviceType] as any) || 'build'} size={16} color={colors.primary} />
-                          <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 12 }}>
-                            {COMPONENT_NAMES[s.serviceType] || 'Mantenimiento Preventivo'}
-                          </Text>
+                          <View style={[tableColStyle(2.2), { flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
+                            <MaterialIcons name={(COMPONENT_ICONS[s.serviceType] as any) || 'build'} size={16} color={colors.primary} style={{ flexShrink: 0 }} />
+                            <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 12, flexShrink: 1 }} numberOfLines={1} ellipsizeMode="tail">
+                              {COMPONENT_NAMES[s.serviceType] || 'Mantenimiento Preventivo'}
+                            </Text>
+                          </View>
+
+                          <View style={tableColStyle(1.3)}>
+                            <Text style={{ fontFamily: F.extrabold, color: colors.primary, fontSize: 13, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
+                              {s.horometer} h
+                            </Text>
+                          </View>
+
+                          <View style={tableColStyle(1.5)}>
+                            <Text style={{ fontFamily: F.medium, color: textSecondary, fontSize: 11.5, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
+                              {s.date}
+                            </Text>
+                          </View>
+
+                          <View style={tableColStyle(1.8)}>
+                            <Text style={{ fontFamily: F.semibold, color: textPrimary, fontSize: 12 }} numberOfLines={1} ellipsizeMode="tail">
+                              {s.performedBy || 'Personal Autorizado'}
+                            </Text>
+                          </View>
+
+                          <View style={tableColStyle(2.4)}>
+                            <Text style={{ fontFamily: F.regular, color: textSecondary, fontSize: 12 }} numberOfLines={2}>
+                              {s.notes || 'Servicio rutinario'}
+                            </Text>
+                          </View>
                         </View>
-
-                        <Text style={{ flex: 1.3, fontFamily: F.extrabold, color: colors.primary, fontSize: 13 }}>
-                          {s.horometer} h
-                        </Text>
-
-                        <Text style={{ flex: 1.5, fontFamily: F.medium, color: textSecondary, fontSize: 11 }}>
-                          {s.date}
-                        </Text>
-
-                        <Text style={{ flex: 2, fontFamily: F.semibold, color: textPrimary, fontSize: 12 }}>
-                          {s.performedBy || 'Personal Autorizado'}
-                        </Text>
-
-                        <Text style={{ flex: 2.5, fontFamily: F.regular, color: textSecondary, fontSize: 12 }}>
-                          {s.notes || 'Servicio rutinario'}
-                        </Text>
-                      </View>
-                    ))
+                      );
+                    })
                   )}
                 </View>
-              </ScrollView>
+              </ResponsiveTableScroll>
             </View>
           )}
 
@@ -2380,8 +2552,8 @@ export const AdminDashboard: React.FC = () => {
           {/* ==================================================== */}
           {activeTab === 'generators' && (
             <View>
-              <View style={[styles.fleetHeaderRow, { flexDirection: isMobile ? 'column' : 'row' }]}>
-                <View style={{ flex: 1 }}>
+              <View style={[styles.fleetHeaderRow, { flexDirection: isWide ? 'row' : 'column', gap: 12 }]}>
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={{ fontFamily: F.extrabold, color: textPrimary, fontSize: isMobile ? 20 : 24 }}>
                     Flota de Plantas Eléctricas ({generators.length})
                   </Text>
@@ -2390,7 +2562,7 @@ export const AdminDashboard: React.FC = () => {
                   </Text>
                 </View>
 
-                <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap', marginTop: isMobile ? 12 : 0 }}>
+                <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
                   <TouchableOpacity 
                     style={[styles.addPlantBtn, { backgroundColor: '#00ae78' }]}
                     onPress={() => setSelectedReportPlant(activeGenerator)}
@@ -2407,8 +2579,8 @@ export const AdminDashboard: React.FC = () => {
                     onPress={handleOpenAddPlant}
                     activeOpacity={0.85}
                   >
-                    <MaterialIcons name="add" size={18} color={isDark ? '#001136' : '#FFFFFF'} />
-                    <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF', fontSize: 13 }}>
+                    <MaterialIcons name="add" size={18} color={isDark ? '#09090B' : '#FFFFFF'} />
+                    <Text style={{ fontFamily: F.bold, color: isDark ? '#09090B' : '#FFFFFF', fontSize: 13 }}>
                       Anexar Nueva Planta
                     </Text>
                   </TouchableOpacity>
@@ -2459,167 +2631,177 @@ export const AdminDashboard: React.FC = () => {
                 </View>
 
                 {/* Filtro Empresa */}
-                <View style={{ marginBottom: 8 }}>
-                  <Text style={{ fontFamily: F.medium, color: textSecondary, fontSize: 11, marginBottom: 4 }}>
+                <View style={{ marginBottom: 10 }}>
+                  <Text style={{ fontFamily: F.medium, color: textSecondary, fontSize: 11, marginBottom: 6 }}>
                     Por Empresa:
                   </Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                    <View style={{ flexDirection: 'row', gap: 6 }}>
-                      <TouchableOpacity
-                        style={[
-                          styles.filterChip,
-                          { backgroundColor: inputBg, borderColor: selectedCompanyFilter === 'all' ? colors.primary : borderCol },
-                          selectedCompanyFilter === 'all' && { backgroundColor: colors.primary, borderWidth: 1 }
-                        ]}
-                        onPress={() => setSelectedCompanyFilter('all')}
-                      >
-                        <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedCompanyFilter === 'all' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
-                          Todas ({generators.length})
-                        </Text>
-                      </TouchableOpacity>
-                      {companies.map((c) => {
-                        const count = generators.filter(g => g.companyId === c.id).length;
-                        const isSel = selectedCompanyFilter === c.id;
-                        return (
-                          <TouchableOpacity
-                            key={c.id}
-                            style={[
-                              styles.filterChip,
-                              { backgroundColor: inputBg, borderColor: isSel ? colors.primary : borderCol },
-                              isSel && { backgroundColor: colors.primary, borderWidth: 1 }
-                            ]}
-                            onPress={() => setSelectedCompanyFilter(c.id)}
-                          >
-                            <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
-                              {c.name} ({count})
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                  </ScrollView>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    <TouchableOpacity
+                      style={[
+                        styles.filterChip,
+                        { backgroundColor: inputBg, borderColor: selectedCompanyFilter === 'all' ? colors.primary : borderCol },
+                        selectedCompanyFilter === 'all' && { backgroundColor: colors.primary, borderWidth: 1 }
+                      ]}
+                      onPress={() => setSelectedCompanyFilter('all')}
+                    >
+                      <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedCompanyFilter === 'all' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
+                        Todas ({generators.length})
+                      </Text>
+                    </TouchableOpacity>
+                    {companies.map((c) => {
+                      const count = generators.filter(g => g.companyId === c.id).length;
+                      const isSel = selectedCompanyFilter === c.id;
+                      return (
+                        <TouchableOpacity
+                          key={c.id}
+                          style={[
+                            styles.filterChip,
+                            { backgroundColor: inputBg, borderColor: isSel ? colors.primary : borderCol },
+                            isSel && { backgroundColor: colors.primary, borderWidth: 1 }
+                          ]}
+                          onPress={() => setSelectedCompanyFilter(c.id)}
+                        >
+                          <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
+                            {c.name} ({count})
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
                 </View>
 
                 {/* Filtro Departamento */}
-                <View>
-                  <Text style={{ fontFamily: F.medium, color: textSecondary, fontSize: 11, marginBottom: 4 }}>
+                <View style={{ marginBottom: 10 }}>
+                  <Text style={{ fontFamily: F.medium, color: textSecondary, fontSize: 11, marginBottom: 6 }}>
                     Por Departamento:
                   </Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                    <View style={{ flexDirection: 'row', gap: 6 }}>
-                      <TouchableOpacity
-                        style={[
-                          styles.filterChip,
-                          { backgroundColor: inputBg, borderColor: selectedDeptFilter === 'all' ? '#00ae78' : borderCol },
-                          selectedDeptFilter === 'all' && { backgroundColor: '#00ae78', borderWidth: 1 }
-                        ]}
-                        onPress={() => setSelectedDeptFilter('all')}
-                      >
-                        <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedDeptFilter === 'all' ? '#FFFFFF' : textPrimary }}>
-                          Todos los Deptos
-                        </Text>
-                      </TouchableOpacity>
-                      {departments.map((d) => {
-                        const count = generators.filter(g => g.departmentId === d.id).length;
-                        const isSel = selectedDeptFilter === d.id;
-                        return (
-                          <TouchableOpacity
-                            key={d.id}
-                            style={[
-                              styles.filterChip,
-                              { backgroundColor: inputBg, borderColor: isSel ? '#00ae78' : borderCol },
-                              isSel && { backgroundColor: '#00ae78', borderWidth: 1 }
-                            ]}
-                            onPress={() => setSelectedDeptFilter(d.id)}
-                          >
-                            <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? '#FFFFFF' : textPrimary }}>
-                              {d.name} ({count})
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                  </ScrollView>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    <TouchableOpacity
+                      style={[
+                        styles.filterChip,
+                        { backgroundColor: inputBg, borderColor: selectedDeptFilter === 'all' ? '#00ae78' : borderCol },
+                        selectedDeptFilter === 'all' && { backgroundColor: '#00ae78', borderWidth: 1 }
+                      ]}
+                      onPress={() => setSelectedDeptFilter('all')}
+                    >
+                      <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedDeptFilter === 'all' ? '#FFFFFF' : textPrimary }}>
+                        Todos los Deptos
+                      </Text>
+                    </TouchableOpacity>
+                    {departments.map((d) => {
+                      const count = generators.filter(g => g.departmentId === d.id).length;
+                      const isSel = selectedDeptFilter === d.id;
+                      return (
+                        <TouchableOpacity
+                          key={d.id}
+                          style={[
+                            styles.filterChip,
+                            { backgroundColor: inputBg, borderColor: isSel ? '#00ae78' : borderCol },
+                            isSel && { backgroundColor: '#00ae78', borderWidth: 1 }
+                          ]}
+                          onPress={() => setSelectedDeptFilter(d.id)}
+                        >
+                          <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? '#FFFFFF' : textPrimary }}>
+                            {d.name} ({count})
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
                 </View>
 
                 {/* Filtro Estado Operativo (Multi-Planta) */}
-                <View style={{ marginTop: 8 }}>
-                  <Text style={{ fontFamily: F.medium, color: textSecondary, fontSize: 11, marginBottom: 4 }}>
+                <View>
+                  <Text style={{ fontFamily: F.medium, color: textSecondary, fontSize: 11, marginBottom: 6 }}>
                     Por Estado Operativo:
                   </Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                    <View style={{ flexDirection: 'row', gap: 6 }}>
-                      <TouchableOpacity
-                        style={[
-                          styles.filterChip,
-                          { backgroundColor: inputBg, borderColor: selectedStatusFilter === 'all' ? colors.primary : borderCol },
-                          selectedStatusFilter === 'all' && { backgroundColor: colors.primary, borderWidth: 1 }
-                        ]}
-                        onPress={() => setSelectedStatusFilter('all')}
-                      >
-                        <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedStatusFilter === 'all' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
-                          Todos ({generators.length})
-                        </Text>
-                      </TouchableOpacity>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    <TouchableOpacity
+                      style={[
+                        styles.filterChip,
+                        { backgroundColor: inputBg, borderColor: selectedStatusFilter === 'all' ? colors.primary : borderCol },
+                        selectedStatusFilter === 'all' && { backgroundColor: colors.primary, borderWidth: 1 }
+                      ]}
+                      onPress={() => setSelectedStatusFilter('all')}
+                    >
+                      <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedStatusFilter === 'all' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
+                        Todos ({generators.length})
+                      </Text>
+                    </TouchableOpacity>
 
-                      <TouchableOpacity
-                        style={[
-                          styles.filterChip,
-                          { backgroundColor: inputBg, borderColor: selectedStatusFilter === 'standby' ? '#10B981' : borderCol },
-                          selectedStatusFilter === 'standby' && { backgroundColor: '#10B981', borderWidth: 1 }
-                        ]}
-                        onPress={() => setSelectedStatusFilter('standby')}
-                      >
-                        <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedStatusFilter === 'standby' ? '#FFFFFF' : textPrimary }}>
-                          🟢 Standby ({generators.filter(g => g.status === 'standby').length})
-                        </Text>
-                      </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[
+                        styles.filterChip,
+                        { backgroundColor: inputBg, borderColor: selectedStatusFilter === 'standby' ? '#10B981' : borderCol },
+                        selectedStatusFilter === 'standby' && { backgroundColor: '#10B981', borderWidth: 1 }
+                      ]}
+                      onPress={() => setSelectedStatusFilter('standby')}
+                    >
+                      <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedStatusFilter === 'standby' ? '#FFFFFF' : textPrimary }}>
+                        Standby ({generators.filter(g => g.status === 'standby').length})
+                      </Text>
+                    </TouchableOpacity>
 
-                      <TouchableOpacity
-                        style={[
-                          styles.filterChip,
-                          { backgroundColor: inputBg, borderColor: selectedStatusFilter === 'running' ? '#EF4444' : borderCol },
-                          selectedStatusFilter === 'running' && { backgroundColor: '#EF4444', borderWidth: 1 }
-                        ]}
-                        onPress={() => setSelectedStatusFilter('running')}
-                      >
-                        <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedStatusFilter === 'running' ? '#FFFFFF' : textPrimary }}>
-                          ⚡ En Marcha ({generators.filter(g => g.status === 'running').length})
-                        </Text>
-                      </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[
+                        styles.filterChip,
+                        { backgroundColor: inputBg, borderColor: selectedStatusFilter === 'running' ? '#EF4444' : borderCol },
+                        selectedStatusFilter === 'running' && { backgroundColor: '#EF4444', borderWidth: 1 }
+                      ]}
+                      onPress={() => setSelectedStatusFilter('running')}
+                    >
+                      <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedStatusFilter === 'running' ? '#FFFFFF' : textPrimary }}>
+                        En Marcha ({generators.filter(g => g.status === 'running').length})
+                      </Text>
+                    </TouchableOpacity>
 
-                      <TouchableOpacity
-                        style={[
-                          styles.filterChip,
-                          { backgroundColor: inputBg, borderColor: selectedStatusFilter === 'maintenance' ? '#F59E0B' : borderCol },
-                          selectedStatusFilter === 'maintenance' && { backgroundColor: '#F59E0B', borderWidth: 1 }
-                        ]}
-                        onPress={() => setSelectedStatusFilter('maintenance')}
-                      >
-                        <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedStatusFilter === 'maintenance' ? '#FFFFFF' : textPrimary }}>
-                          🟡 Mantenimiento ({generators.filter(g => g.status === 'maintenance').length})
-                        </Text>
-                      </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[
+                        styles.filterChip,
+                        { backgroundColor: inputBg, borderColor: selectedStatusFilter === 'maintenance' ? '#F59E0B' : borderCol },
+                        selectedStatusFilter === 'maintenance' && { backgroundColor: '#F59E0B', borderWidth: 1 }
+                      ]}
+                      onPress={() => setSelectedStatusFilter('maintenance')}
+                    >
+                      <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedStatusFilter === 'maintenance' ? '#FFFFFF' : textPrimary }}>
+                        Mantenimiento ({generators.filter(g => g.status === 'maintenance').length})
+                      </Text>
+                    </TouchableOpacity>
 
-                      <TouchableOpacity
-                        style={[
-                          styles.filterChip,
-                          { backgroundColor: inputBg, borderColor: selectedStatusFilter === 'offline' ? '#6B7280' : borderCol },
-                          selectedStatusFilter === 'offline' && { backgroundColor: '#6B7280', borderWidth: 1 }
-                        ]}
-                        onPress={() => setSelectedStatusFilter('offline')}
-                      >
-                        <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedStatusFilter === 'offline' ? '#FFFFFF' : textPrimary }}>
-                          🔴 Fuera de Servicio ({generators.filter(g => g.status === 'offline').length})
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-                  </ScrollView>
+                    <TouchableOpacity
+                      style={[
+                        styles.filterChip,
+                        { backgroundColor: inputBg, borderColor: selectedStatusFilter === 'offline' ? '#6B7280' : borderCol },
+                        selectedStatusFilter === 'offline' && { backgroundColor: '#6B7280', borderWidth: 1 }
+                      ]}
+                      onPress={() => setSelectedStatusFilter('offline')}
+                    >
+                      <Text style={{ fontFamily: F.bold, fontSize: 11, color: selectedStatusFilter === 'offline' ? '#FFFFFF' : textPrimary }}>
+                        Fuera de Servicio ({generators.filter(g => g.status === 'offline').length})
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               </View>
 
               {/* Plant Cards Grid */}
-              <View style={styles.plantGridContainer}>
+              <View
+                style={
+                  generators.length === 0 || filteredGenerators.length === 0
+                    ? { width: '100%' }
+                    : getWebGridStyle(
+                        getResponsiveColumns(windowWidth, {
+                          mobile: 1,
+                          tablet: 1,
+                          desktop: 2,
+                          tabletBreakpoint: 768,
+                          desktopBreakpoint: 1080,
+                          itemCount: filteredGenerators.length,
+                        }),
+                        16
+                      )
+                }
+              >
                 {generators.length === 0 ? (
                   <View style={[styles.emptyFilterBox, { backgroundColor: cardBg, borderColor: borderCol, width: '100%', padding: 40 }]}>
                     <MaterialCommunityIcons name="engine-off" size={54} color={colors.primary} style={{ opacity: 0.6, marginBottom: 12 }} />
@@ -2633,9 +2815,9 @@ export const AdminDashboard: React.FC = () => {
                       style={[styles.addPlantBtn, { backgroundColor: colors.primary, paddingHorizontal: 22, paddingVertical: 12 }]}
                       onPress={handleOpenAddPlant}
                     >
-                      <MaterialIcons name="add" size={20} color={isDark ? '#001136' : '#FFFFFF'} />
-                      <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF', fontSize: 13 }}>
-                        + Anexar Primera Planta
+                      <MaterialIcons name="add" size={20} color={isDark ? '#09090B' : '#FFFFFF'} />
+                      <Text style={{ fontFamily: F.bold, color: isDark ? '#09090B' : '#FFFFFF', fontSize: 13 }}>
+                        Anexar Primera Planta
                       </Text>
                     </TouchableOpacity>
                   </View>
@@ -2653,7 +2835,7 @@ export const AdminDashboard: React.FC = () => {
                         setSelectedStatusFilter('all');
                       }}
                     >
-                      <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF', fontSize: 12 }}>
+                      <Text style={{ fontFamily: F.bold, color: isDark ? '#09090B' : '#FFFFFF', fontSize: 12 }}>
                         Restablecer Filtros
                       </Text>
                     </TouchableOpacity>
@@ -2693,15 +2875,15 @@ export const AdminDashboard: React.FC = () => {
                             backgroundColor: cardBg, 
                             borderColor: isActive ? colors.primary : borderCol,
                             borderWidth: isActive ? 1.5 : 1,
-                            width: isWide ? '48.5%' : '100%' 
+                            width: '100%',
                           }
                         ]}
                       >
                         {/* Top Badges Row: Operational Status + Direct Control + Mobile Focus */}
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 8 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', flex: 1, minWidth: 0 }}>
                             <View style={[styles.statusPill, { backgroundColor: opBg, borderColor: opColor, borderWidth: 1 }]}>
-                              <Text style={{ fontFamily: F.bold, color: opColor, fontSize: 10 }}>
+                              <Text style={{ fontFamily: F.bold, color: opColor, fontSize: 10 }} numberOfLines={1}>
                                 ● {opLabel}
                               </Text>
                             </View>
@@ -2713,7 +2895,7 @@ export const AdminDashboard: React.FC = () => {
                                 onPress={() => handleToggleGenStatus(gen, 'standby')}
                               >
                                 <MaterialIcons name="pause-circle-filled" size={13} color="#3B82F6" />
-                                <Text style={{ fontFamily: F.bold, color: '#3B82F6', fontSize: 10 }}>Pasar a Standby</Text>
+                                <Text style={{ fontFamily: F.bold, color: '#3B82F6', fontSize: 10 }}>Standby</Text>
                               </TouchableOpacity>
                             ) : (
                               <TouchableOpacity
@@ -2721,7 +2903,7 @@ export const AdminDashboard: React.FC = () => {
                                 onPress={() => handleToggleGenStatus(gen, 'running')}
                               >
                                 <MaterialIcons name="play-circle-fill" size={13} color="#EF4444" />
-                                <Text style={{ fontFamily: F.bold, color: '#EF4444', fontSize: 10 }}>Poner en Marcha</Text>
+                                <Text style={{ fontFamily: F.bold, color: '#EF4444', fontSize: 10 }}>En Marcha</Text>
                               </TouchableOpacity>
                             )}
 
@@ -2745,20 +2927,20 @@ export const AdminDashboard: React.FC = () => {
 
                           {/* App Mobile Visualizer Focus */}
                           {isActive ? (
-                            <View style={[styles.activeFleetPill, { backgroundColor: isDark ? 'rgba(189,210,254,0.18)' : 'rgba(0,17,54,0.1)' }]}>
+                            <View style={[styles.activeFleetPill, { backgroundColor: isDark ? 'rgba(189,210,254,0.18)' : 'rgba(0,17,54,0.1)', flexShrink: 0 }]}>
                               <MaterialIcons name="phone-android" size={12} color={colors.primary} />
-                              <Text style={{ fontFamily: F.bold, color: colors.primary, fontSize: 10 }}>
-                                EN PANTALLA MÓVIL (8082)
+                              <Text style={{ fontFamily: F.bold, color: colors.primary, fontSize: 10 }} numberOfLines={1}>
+                                MÓVIL 8082
                               </Text>
                             </View>
                           ) : (
                             <TouchableOpacity
-                              style={[styles.selectForAppPill, { borderColor: borderCol, backgroundColor: inputBg }]}
+                              style={[styles.selectForAppPill, { borderColor: borderCol, backgroundColor: inputBg, flexShrink: 0 }]}
                               onPress={() => selectGenerator(gen.id)}
                             >
                               <MaterialIcons name="phone-android" size={11} color={textSecondary} />
-                              <Text style={{ fontFamily: F.semibold, color: textSecondary, fontSize: 10 }}>
-                                Ver en Móvil (8082)
+                              <Text style={{ fontFamily: F.semibold, color: textSecondary, fontSize: 10 }} numberOfLines={1}>
+                                Ver en Móvil
                               </Text>
                             </TouchableOpacity>
                           )}
@@ -2766,9 +2948,14 @@ export const AdminDashboard: React.FC = () => {
 
                         {/* Middle: Image + Specs */}
                         <View style={{ flexDirection: isMobile ? 'column' : 'row', gap: 14, alignItems: isMobile ? 'flex-start' : 'center' }}>
-                          <View style={[styles.genImgContainer, { backgroundColor: isDark ? '#0a2558' : '#F8FAFC' }]}>
+                          <View style={[styles.genImgContainer, { backgroundColor: isDark ? '#18181D' : '#F8FAFC' }]}>
                             {gen.customImageUri || gen.imageUrl ? (
-                              <Image source={{ uri: resolveMediaUri(gen.customImageUri || gen.imageUrl) }} style={{ width: 100, height: 85, borderRadius: 8 }} resizeMode="cover" />
+                              <SafeMediaImage
+                                uri={resolveMediaUri(gen.customImageUri || gen.imageUrl)}
+                                style={{ width: 100, height: 85, borderRadius: 8 }}
+                                resizeMode="cover"
+                                fallback={<MaterialCommunityIcons name="engine" size={44} color={colors.primary} />}
+                              />
                             ) : gen.catalogImageRes ? (
                               <Image source={gen.catalogImageRes} style={{ width: 100, height: 85 }} resizeMode="contain" />
                             ) : (
@@ -2881,8 +3068,8 @@ export const AdminDashboard: React.FC = () => {
                             onPress={() => handleOpenEditPlant(gen)}
                             activeOpacity={0.8}
                           >
-                            <MaterialIcons name="edit" size={14} color={isDark ? '#001136' : '#FFFFFF'} />
-                            <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF', fontSize: 11 }}>
+                            <MaterialIcons name="edit" size={14} color={isDark ? '#09090B' : '#FFFFFF'} />
+                            <Text style={{ fontFamily: F.bold, color: isDark ? '#09090B' : '#FFFFFF', fontSize: 11 }}>
                               Editar
                             </Text>
                           </TouchableOpacity>
@@ -2925,162 +3112,289 @@ export const AdminDashboard: React.FC = () => {
           {/* ==================================================== */}
           {/* TAB: ORGANIZACIÓN POR EMPRESAS & DEPARTAMENTOS */}
           {/* ==================================================== */}
-          {activeTab === 'companies' && (
-            <View>
-              {/* Header */}
-              <View style={[styles.fleetHeaderRow, { flexDirection: isMobile ? 'column' : 'row' }]}>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontFamily: F.extrabold, color: textPrimary, fontSize: isMobile ? 20 : 24 }}>
-                    Organización Corporativa: Empresas & Departamentos
-                  </Text>
-                  <Text style={{ fontFamily: F.regular, color: textSecondary, fontSize: 13, marginTop: 2 }}>
-                    Organiza las plantas eléctricas y operadores por empresas y áreas técnicas, con imágenes personalizadas.
-                  </Text>
+          {activeTab === 'companies' && (() => {
+            const selectedOrgCompany = selectedOrgCompanyId
+              ? companies.find(c => c.id === selectedOrgCompanyId) || null
+              : null;
+
+            if (selectedOrgCompany) {
+              return (
+                <CompanySubDashboard
+                  company={selectedOrgCompany}
+                  departments={departments}
+                  radioPrograms={radioPrograms}
+                  generators={generators}
+                  vehicles={vehicles}
+                  inverters={inverters}
+                  onBack={() => setSelectedOrgCompanyId(null)}
+                  onEditCompany={handleOpenEditCompany}
+                  onSaveCompany={saveCompany}
+                  onAddDepartment={(compId) => handleOpenAddDept(compId)}
+                  onEditDepartment={handleOpenEditDept}
+                  onDeleteDepartment={handleDeleteDept}
+                  onSaveProgram={saveRadioProgram}
+                  onDeleteProgram={deleteRadioProgram}
+                  isDark={isDark}
+                  colors={{
+                    primary: colors.primary,
+                    onSurface: colors.onSurface,
+                    onSurfaceVariant: colors.onSurfaceVariant,
+                    surface: colors.surface,
+                  }}
+                  onNotify={notify}
+                />
+              );
+            }
+
+            return (
+              <View>
+                {/* Header */}
+                <View style={[styles.fleetHeaderRow, { flexDirection: isMobile ? 'column' : 'row' }]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontFamily: F.extrabold, color: textPrimary, fontSize: isMobile ? 20 : 24 }}>
+                      Organización Corporativa: Empresas & Departamentos
+                    </Text>
+                    <Text style={{ fontFamily: F.regular, color: textSecondary, fontSize: 13, marginTop: 2 }}>
+                      Haz clic en cualquier empresa para abrir su sub-panel de departamentos, activos y parrilla de programación radial (si es emisora).
+                    </Text>
+                  </View>
+
+                  <View style={{ flexDirection: 'row', gap: 10, marginTop: isMobile ? 12 : 0 }}>
+                    <TouchableOpacity 
+                      style={[styles.addPlantBtn, { backgroundColor: colors.primary }]}
+                      onPress={() => (companySubTab === 'companies' ? handleOpenAddCompany() : handleOpenAddDept())}
+                      activeOpacity={0.85}
+                    >
+                      <MaterialIcons name="add" size={18} color={isDark ? '#09090B' : '#FFFFFF'} />
+                      <Text style={{ fontFamily: F.bold, color: isDark ? '#09090B' : '#FFFFFF', fontSize: 13 }}>
+                        {companySubTab === 'companies' ? 'Nueva Empresa' : 'Nuevo Departamento'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
 
-                <View style={{ flexDirection: 'row', gap: 10, marginTop: isMobile ? 12 : 0 }}>
-                  <TouchableOpacity 
-                    style={[styles.addPlantBtn, { backgroundColor: colors.primary }]}
-                    onPress={companySubTab === 'companies' ? handleOpenAddCompany : handleOpenAddDept}
-                    activeOpacity={0.85}
+                {/* Subtab Switcher */}
+                <View style={{ flexDirection: 'row', gap: 10, marginTop: 16, marginBottom: 16 }}>
+                  <TouchableOpacity
+                    style={[
+                      styles.subTabBtn,
+                      { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 },
+                      companySubTab === 'companies' && { backgroundColor: colors.primary, borderColor: colors.primary }
+                    ]}
+                    onPress={() => setCompanySubTab('companies')}
                   >
-                    <MaterialIcons name="add" size={18} color={isDark ? '#001136' : '#FFFFFF'} />
-                    <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF', fontSize: 13 }}>
-                      {companySubTab === 'companies' ? 'Nueva Empresa' : 'Nuevo Departamento'}
+                    <MaterialIcons 
+                      name="business" 
+                      size={16} 
+                      color={companySubTab === 'companies' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary} 
+                    />
+                    <Text style={{
+                      fontFamily: F.bold,
+                      color: companySubTab === 'companies' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary,
+                      fontSize: 13
+                    }}>
+                      Empresas ({companies.length})
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.subTabBtn,
+                      { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 },
+                      companySubTab === 'departments' && { backgroundColor: colors.primary, borderColor: colors.primary }
+                    ]}
+                    onPress={() => setCompanySubTab('departments')}
+                  >
+                    <MaterialIcons 
+                      name="domain" 
+                      size={16} 
+                      color={companySubTab === 'departments' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary} 
+                    />
+                    <Text style={{
+                      fontFamily: F.bold,
+                      color: companySubTab === 'departments' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary,
+                      fontSize: 13
+                    }}>
+                      Departamentos ({departments.length})
                     </Text>
                   </TouchableOpacity>
                 </View>
-              </View>
 
-              {/* Subtab Switcher */}
-              <View style={{ flexDirection: 'row', gap: 10, marginTop: 16, marginBottom: 16 }}>
-                <TouchableOpacity
-                  style={[
-                    styles.subTabBtn,
-                    { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 },
-                    companySubTab === 'companies' && { backgroundColor: colors.primary, borderColor: colors.primary }
-                  ]}
-                  onPress={() => setCompanySubTab('companies')}
-                >
-                  <MaterialIcons 
-                    name="business" 
-                    size={16} 
-                    color={companySubTab === 'companies' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary} 
-                  />
-                  <Text style={{
-                    fontFamily: F.bold,
-                    color: companySubTab === 'companies' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary,
-                    fontSize: 13
-                  }}>
-                    Empresas ({companies.length})
-                  </Text>
-                </TouchableOpacity>
+                {/* Subtab 1: Companies Grid */}
+                {companySubTab === 'companies' && (
+                  <View
+                    style={getWebGridStyle(
+                      getResponsiveColumns(windowWidth, {
+                        mobile: 1,
+                        tablet: 2,
+                        desktop: 3,
+                        desktopBreakpoint: 1220,
+                        itemCount: companies.length,
+                      }),
+                      14
+                    )}
+                  >
+                    {companies.map((comp) => {
+                      const compGens = generators.filter(g => g.companyId === comp.id);
+                      const compDepts = departments.filter(d => d.companyId === comp.id);
+                      const compIsRadio = isRadioCompany(comp);
+                      const compNameLower = (comp.name || '').trim().toLowerCase();
+                      const compProgsCount = radioPrograms.filter(
+                        p =>
+                          p.companyId === comp.id ||
+                          (p.companyName && p.companyName.trim().toLowerCase() === compNameLower)
+                      ).length;
 
-                <TouchableOpacity
-                  style={[
-                    styles.subTabBtn,
-                    { backgroundColor: cardBg, borderColor: borderCol, borderWidth: 1 },
-                    companySubTab === 'departments' && { backgroundColor: colors.primary, borderColor: colors.primary }
-                  ]}
-                  onPress={() => setCompanySubTab('departments')}
-                >
-                  <MaterialIcons 
-                    name="domain" 
-                    size={16} 
-                    color={companySubTab === 'departments' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary} 
-                  />
-                  <Text style={{
-                    fontFamily: F.bold,
-                    color: companySubTab === 'departments' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary,
-                    fontSize: 13
-                  }}>
-                    Departamentos ({departments.length})
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              {/* Subtab 1: Companies Grid */}
-              {companySubTab === 'companies' && (
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
-                  {companies.map((comp) => {
-                    const compGens = generators.filter(g => g.companyId === comp.id);
-                    const compDepts = departments.filter(d => d.companyId === comp.id);
-                    return (
-                      <View 
-                        key={comp.id}
-                        style={[
-                          styles.orgCard,
-                          { backgroundColor: cardBg, borderColor: borderCol, width: isWide ? '31.5%' : isTablet ? '48%' : '100%' }
-                        ]}
-                      >
-                        {/* Image Banner */}
-                        <View style={styles.orgCardBanner}>
-                          {comp.imageUrl ? (
-                            <Image source={{ uri: resolveMediaUri(comp.imageUrl) }} style={styles.orgCardImg} resizeMode="cover" />
-                          ) : (
-                            <View style={[styles.orgCardImgPlaceholder, { backgroundColor: inputBg }]}>
-                              <MaterialIcons name="business" size={40} color={colors.primary} />
+                      return (
+                        <View 
+                          key={comp.id}
+                          style={[
+                            styles.orgCard,
+                            {
+                              backgroundColor: cardBg,
+                              borderColor: compIsRadio ? 'rgba(13, 148, 136, 0.35)' : borderCol,
+                              width: '100%',
+                            }
+                          ]}
+                        >
+                          {/* Image Banner + Clickable Open Sub-Dashboard */}
+                          <TouchableOpacity
+                            activeOpacity={0.85}
+                            onPress={() => setSelectedOrgCompanyId(comp.id)}
+                          >
+                            <View style={[styles.orgCardBanner, { backgroundColor: isDark ? '#18181D' : '#F8FAFC', padding: comp.imageUrl ? 10 : 0, borderBottomWidth: 1, borderBottomColor: borderCol }]}>
+                              {comp.imageUrl ? (
+                                <SafeMediaImage
+                                  uri={resolveMediaUri(comp.imageUrl)}
+                                  style={{ width: '100%', height: '100%' }}
+                                  resizeMode="contain"
+                                  fallback={
+                                    <View style={[styles.orgCardImgPlaceholder, { backgroundColor: inputBg }]}>
+                                      <MaterialIcons name={compIsRadio ? 'radio' : 'business'} size={38} color={compIsRadio ? '#0D9488' : colors.primary} />
+                                    </View>
+                                  }
+                                />
+                              ) : (
+                                <View style={[styles.orgCardImgPlaceholder, { backgroundColor: inputBg }]}>
+                                  <MaterialIcons name={compIsRadio ? 'radio' : 'business'} size={38} color={compIsRadio ? '#0D9488' : colors.primary} />
+                                </View>
+                              )}
                             </View>
-                          )}
-                        </View>
+                          </TouchableOpacity>
 
-                        {/* Info Body */}
-                        <View style={{ padding: 14, flex: 1, justifyContent: 'space-between' }}>
-                          <View>
-                            <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 16 }}>
-                              {comp.name}
-                            </Text>
-                            <Text style={{ fontFamily: F.medium, color: textSecondary, fontSize: 12, marginTop: 4 }} numberOfLines={2}>
-                              {comp.description || 'Sede corporativa de operaciones.'}
-                            </Text>
-
-                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
-                              <View style={[styles.microBadge, { backgroundColor: isDark ? 'rgba(189,210,254,0.15)' : '#E2E8F0' }]}>
-                                <MaterialCommunityIcons name="engine" size={12} color={colors.primary} />
-                                <Text style={{ fontFamily: F.bold, color: colors.primary, fontSize: 11 }}>
-                                  {compGens.length} Plantas
-                                </Text>
-                              </View>
-                              <View style={[styles.microBadge, { backgroundColor: isDark ? 'rgba(0,174,120,0.15)' : '#DCFCE7' }]}>
-                                <MaterialIcons name="folder-special" size={12} color="#00ae78" />
-                                <Text style={{ fontFamily: F.bold, color: '#00ae78', fontSize: 11 }}>
-                                  {compDepts.length} Departamentos
-                                </Text>
-                              </View>
-                            </View>
-                          </View>
-
-                          {/* Card Actions */}
-                          <View style={{ flexDirection: 'row', gap: 8, marginTop: 14, paddingTop: 10, borderTopWidth: 1, borderTopColor: borderCol }}>
+                          {/* Info Body */}
+                          <View style={{ padding: 14, flex: 1, justifyContent: 'space-between' }}>
                             <TouchableOpacity
-                              style={[styles.smallActionBtn, { backgroundColor: inputBg, flex: 1 }]}
-                              onPress={() => handleOpenEditCompany(comp)}
+                              activeOpacity={0.8}
+                              onPress={() => setSelectedOrgCompanyId(comp.id)}
                             >
-                              <MaterialIcons name="edit" size={14} color={colors.primary} />
-                              <Text style={{ fontFamily: F.bold, color: colors.primary, fontSize: 11 }}>
-                                Editar
+                              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                                <Text style={{ fontFamily: F.bold, color: textPrimary, fontSize: 16, flex: 1 }} numberOfLines={1}>
+                                  {comp.name}
+                                </Text>
+                                {compIsRadio && (
+                                  <View style={[styles.microBadge, { backgroundColor: 'rgba(13, 148, 136, 0.16)' }]}>
+                                    <Text style={{ fontFamily: F.bold, color: '#0D9488', fontSize: 10 }}>
+                                      RADIO
+                                    </Text>
+                                  </View>
+                                )}
+                              </View>
+                              <Text style={{ fontFamily: F.medium, color: textSecondary, fontSize: 12, marginTop: 4 }} numberOfLines={2}>
+                                {comp.description || 'Sede corporativa de operaciones.'}
                               </Text>
+
+                              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+                                <View style={[styles.microBadge, { backgroundColor: isDark ? 'rgba(189,210,254,0.15)' : '#E2E8F0' }]}>
+                                  <MaterialCommunityIcons name="engine" size={12} color={colors.primary} />
+                                  <Text style={{ fontFamily: F.bold, color: colors.primary, fontSize: 11 }}>
+                                    {compGens.length} Plantas
+                                  </Text>
+                                </View>
+                                <View style={[styles.microBadge, { backgroundColor: isDark ? 'rgba(0,174,120,0.15)' : '#DCFCE7' }]}>
+                                  <MaterialIcons name="folder-special" size={12} color="#00ae78" />
+                                  <Text style={{ fontFamily: F.bold, color: '#00ae78', fontSize: 11 }}>
+                                    {compDepts.length} Dptos
+                                  </Text>
+                                </View>
+                                {compIsRadio && (
+                                  <View style={[styles.microBadge, { backgroundColor: 'rgba(13, 148, 136, 0.14)' }]}>
+                                    <MaterialIcons name="radio" size={12} color="#0D9488" />
+                                    <Text style={{ fontFamily: F.bold, color: '#0D9488', fontSize: 11 }}>
+                                      {compProgsCount} Programas
+                                    </Text>
+                                  </View>
+                                )}
+                              </View>
                             </TouchableOpacity>
 
-                            {companies.length > 1 && (
+                            {/* Card Actions */}
+                            <View style={{ flexDirection: 'row', gap: 8, marginTop: 14, paddingTop: 10, borderTopWidth: 1, borderTopColor: borderCol }}>
                               <TouchableOpacity
-                                style={[styles.smallActionBtn, { backgroundColor: 'rgba(239, 68, 68, 0.1)', width: 36, paddingHorizontal: 0, justifyContent: 'center' }]}
-                                onPress={() => handleDeleteCompany(comp)}
+                                style={[
+                                  styles.smallActionBtn,
+                                  {
+                                    backgroundColor: compIsRadio ? '#0D9488' : colors.primary,
+                                    flex: 1.3,
+                                  },
+                                ]}
+                                onPress={() => setSelectedOrgCompanyId(comp.id)}
                               >
-                                <MaterialIcons name="delete-outline" size={16} color="#EF4444" />
+                                <MaterialIcons
+                                  name={compIsRadio ? 'queue-music' : 'dashboard'}
+                                  size={14}
+                                  color={compIsRadio ? '#FFFFFF' : isDark ? '#09090B' : '#FFFFFF'}
+                                />
+                                <Text
+                                  style={{
+                                    fontFamily: F.bold,
+                                    color: compIsRadio ? '#FFFFFF' : isDark ? '#09090B' : '#FFFFFF',
+                                    fontSize: 11,
+                                  }}
+                                >
+                                  {compIsRadio ? 'Parrilla y Dptos' : 'Ver Sub-Panel'}
+                                </Text>
                               </TouchableOpacity>
-                            )}
+
+                              <TouchableOpacity
+                                style={[styles.smallActionBtn, { backgroundColor: inputBg, flex: 0.8 }]}
+                                onPress={() => handleOpenEditCompany(comp)}
+                              >
+                                <MaterialIcons name="edit" size={14} color={colors.primary} />
+                                <Text style={{ fontFamily: F.bold, color: colors.primary, fontSize: 11 }}>
+                                  Editar
+                                </Text>
+                              </TouchableOpacity>
+
+                              {companies.length > 1 && (
+                                <TouchableOpacity
+                                  style={[styles.smallActionBtn, { backgroundColor: 'rgba(239, 68, 68, 0.1)', width: 36, paddingHorizontal: 0, justifyContent: 'center' }]}
+                                  onPress={() => handleDeleteCompany(comp)}
+                                >
+                                  <MaterialIcons name="delete-outline" size={16} color="#EF4444" />
+                                </TouchableOpacity>
+                              )}
+                            </View>
                           </View>
                         </View>
-                      </View>
-                    );
-                  })}
-                </View>
-              )}
+                      );
+                    })}
+                  </View>
+                )}
 
               {/* Subtab 2: Departments Grid */}
               {companySubTab === 'departments' && (
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
+                <View
+                  style={getWebGridStyle(
+                    getResponsiveColumns(windowWidth, {
+                      mobile: 1,
+                      tablet: 2,
+                      desktop: 3,
+                      itemCount: departments.length,
+                    }),
+                    14
+                  )}
+                >
                   {departments.map((dept) => {
                     const deptGens = generators.filter(g => g.departmentId === dept.id);
                     const parentComp = companies.find(c => c.id === dept.companyId);
@@ -3089,19 +3403,49 @@ export const AdminDashboard: React.FC = () => {
                         key={dept.id}
                         style={[
                           styles.orgCard,
-                          { backgroundColor: cardBg, borderColor: borderCol, width: isWide ? '31.5%' : isTablet ? '48%' : '100%' }
+                          { backgroundColor: cardBg, borderColor: borderCol, width: '100%' }
                         ]}
                       >
-                        {/* Image Banner */}
-                        <View style={styles.orgCardBanner}>
-                          {dept.imageUrl ? (
-                            <Image source={{ uri: resolveMediaUri(dept.imageUrl) }} style={styles.orgCardImg} resizeMode="cover" />
-                          ) : (
-                            <View style={[styles.orgCardImgPlaceholder, { backgroundColor: inputBg }]}>
-                              <MaterialIcons name="domain" size={40} color="#00ae78" />
+                        {/* Image Banner (compact themed header if no image, full banner if custom image exists) */}
+                        {dept.imageUrl ? (
+                          <View style={[styles.orgCardBanner, { borderBottomWidth: 1, borderBottomColor: borderCol }]}>
+                            <SafeMediaImage
+                              uri={resolveMediaUri(dept.imageUrl)}
+                              style={styles.orgCardImg}
+                              resizeMode="cover"
+                              fallback={
+                                <View style={[styles.orgCardImgPlaceholder, { backgroundColor: inputBg }]}>
+                                  <MaterialIcons name="domain" size={34} color="#00ae78" />
+                                </View>
+                              }
+                            />
+                          </View>
+                        ) : (
+                          <View
+                            style={{
+                              height: 54,
+                              paddingHorizontal: 14,
+                              backgroundColor: isDark ? 'rgba(0, 174, 120, 0.14)' : '#ECFDF5',
+                              borderBottomWidth: 1,
+                              borderBottomColor: borderCol,
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                            }}
+                          >
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                              <View style={{ width: 32, height: 32, borderRadius: 8, backgroundColor: isDark ? '#09090B' : '#FFFFFF', alignItems: 'center', justifyContent: 'center' }}>
+                                <MaterialIcons name="domain" size={18} color="#00ae78" />
+                              </View>
+                              <Text style={{ fontFamily: F.bold, fontSize: 10.5, color: '#00ae78', letterSpacing: 0.4 }}>
+                                ÁREA OPERATIVA
+                              </Text>
                             </View>
-                          )}
-                        </View>
+                            <Text style={{ fontFamily: F.bold, fontSize: 10.5, color: textSecondary }}>
+                              {deptGens.length} {deptGens.length === 1 ? 'planta' : 'plantas'}
+                            </Text>
+                          </View>
+                        )}
 
                         {/* Info Body */}
                         <View style={{ padding: 14, flex: 1, justifyContent: 'space-between' }}>
@@ -3157,13 +3501,14 @@ export const AdminDashboard: React.FC = () => {
                   })}
                 </View>
               )}
-            </View>
-          )}
+              </View>
+            );
+          })()}
 
           {/* ==================================================== */}
           {/* TAB: DOCUMENTACIÓN TÉCNICA, MANUALES Y DESCARGAS PDF */}
           {/* ==================================================== */}
-          {activeTab === 'documentation' && (
+          {effectiveActiveTab === 'documentation' && (
             <DocumentationSection
               generators={generators}
               vehicles={vehicles}
@@ -3191,6 +3536,7 @@ export const AdminDashboard: React.FC = () => {
             />
           )}
 
+          </View>
         </ScrollView>
       </View>
 
@@ -3209,7 +3555,7 @@ export const AdminDashboard: React.FC = () => {
             {/* Modal Header */}
             <View style={[styles.modalHeader, { borderBottomColor: borderCol }]}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                <View style={[styles.modalIconBadge, { backgroundColor: isDark ? '#0a2558' : 'rgba(0,17,54,0.08)' }]}>
+                <View style={[styles.modalIconBadge, { backgroundColor: isDark ? '#18181D' : 'rgba(0,17,54,0.08)' }]}>
                   <MaterialIcons name="edit" size={20} color={colors.primary} />
                 </View>
                 <View style={{ flex: 1 }}>
@@ -3295,7 +3641,7 @@ export const AdminDashboard: React.FC = () => {
                             ]}
                             onPress={() => setEditPlantCompanyId(c.id)}
                           >
-                            <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
+                            <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
                               {c.name}
                             </Text>
                           </TouchableOpacity>
@@ -3426,7 +3772,7 @@ export const AdminDashboard: React.FC = () => {
                       ]}
                       onPress={() => setEditPlantFuel(ft)}
                     >
-                      <Text style={{ fontFamily: F.bold, fontSize: 11, color: editPlantFuel === ft ? (isDark ? '#001136' : '#FFFFFF') : textSecondary }}>
+                      <Text style={{ fontFamily: F.bold, fontSize: 11, color: editPlantFuel === ft ? (isDark ? '#09090B' : '#FFFFFF') : textSecondary }}>
                         {ft.toUpperCase()}
                       </Text>
                     </TouchableOpacity>
@@ -3452,7 +3798,7 @@ export const AdminDashboard: React.FC = () => {
                       ]}
                       onPress={() => setEditPlantStatus(st.id)}
                     >
-                      <Text style={{ fontFamily: F.bold, fontSize: 11, color: editPlantStatus === st.id ? (isDark ? '#001136' : '#FFFFFF') : textSecondary }}>
+                      <Text style={{ fontFamily: F.bold, fontSize: 11, color: editPlantStatus === st.id ? (isDark ? '#09090B' : '#FFFFFF') : textSecondary }}>
                         {st.label}
                       </Text>
                     </TouchableOpacity>
@@ -3541,8 +3887,8 @@ export const AdminDashboard: React.FC = () => {
                   disabled={isSavingPlant}
                   onPress={handleSavePlantEdits}
                 >
-                  <MaterialIcons name="save" size={17} color={isDark ? '#001136' : '#FFFFFF'} />
-                  <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF' }}>
+                  <MaterialIcons name="save" size={17} color={isDark ? '#09090B' : '#FFFFFF'} />
+                  <Text style={{ fontFamily: F.bold, color: isDark ? '#09090B' : '#FFFFFF' }}>
                     {isSavingPlant ? 'Guardando...' : 'Guardar Cambios Técnicos'}
                   </Text>
                 </TouchableOpacity>
@@ -3570,7 +3916,7 @@ export const AdminDashboard: React.FC = () => {
             {/* Modal Header */}
             <View style={[styles.modalHeader, { borderBottomColor: borderCol }]}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                <View style={[styles.modalIconBadge, { backgroundColor: isDark ? '#0a2558' : 'rgba(0,17,54,0.08)' }]}>
+                <View style={[styles.modalIconBadge, { backgroundColor: isDark ? '#18181D' : 'rgba(0,17,54,0.08)' }]}>
                   <MaterialIcons name="add-circle" size={20} color={colors.primary} />
                 </View>
                 <View style={{ flex: 1 }}>
@@ -3654,7 +4000,7 @@ export const AdminDashboard: React.FC = () => {
                             ]}
                             onPress={() => setNewPlantCompanyId(c.id)}
                           >
-                            <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
+                            <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
                               {c.name}
                             </Text>
                           </TouchableOpacity>
@@ -3834,8 +4180,8 @@ export const AdminDashboard: React.FC = () => {
                   disabled={isSavingPlant}
                   onPress={handleCreatePlant}
                 >
-                  <MaterialIcons name="add" size={17} color={isDark ? '#001136' : '#FFFFFF'} />
-                  <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF' }}>
+                  <MaterialIcons name="add" size={17} color={isDark ? '#09090B' : '#FFFFFF'} />
+                  <Text style={{ fontFamily: F.bold, color: isDark ? '#09090B' : '#FFFFFF' }}>
                     {isSavingPlant ? 'Guardando...' : 'Guardar Planta'}
                   </Text>
                 </TouchableOpacity>
@@ -3862,7 +4208,7 @@ export const AdminDashboard: React.FC = () => {
             
             <View style={[styles.modalHeader, { borderBottomColor: borderCol }]}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                <View style={[styles.modalIconBadge, { backgroundColor: isDark ? '#0a2558' : 'rgba(0,17,54,0.08)' }]}>
+                <View style={[styles.modalIconBadge, { backgroundColor: isDark ? '#18181D' : 'rgba(0,17,54,0.08)' }]}>
                   <MaterialIcons name="person" size={20} color={colors.primary} />
                 </View>
                 <View style={{ flex: 1 }}>
@@ -3896,8 +4242,8 @@ export const AdminDashboard: React.FC = () => {
 
                 <View>
                   <Text style={[styles.label, { fontFamily: F.semibold, color: textSecondary }]}>Rol del Usuario:</Text>
-                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
-                    {(['operador', 'tecnico', 'superadmin'] as const).map((r) => (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+                    {(['operador', 'tecnico', 'recepcion', 'superadmin'] as const).map((r) => (
                       <TouchableOpacity
                         key={r}
                         style={[
@@ -3907,8 +4253,8 @@ export const AdminDashboard: React.FC = () => {
                         ]}
                         onPress={() => setEditUserRole(r)}
                       >
-                        <Text style={{ fontFamily: F.bold, fontSize: 11, color: editUserRole === r ? (isDark ? '#001136' : '#FFFFFF') : textSecondary }}>
-                          {r.toUpperCase()}
+                        <Text style={{ fontFamily: F.bold, fontSize: 11, color: editUserRole === r ? (isDark ? '#09090B' : '#FFFFFF') : textSecondary }}>
+                          {r === 'recepcion' ? 'RECEPCIÓN' : r.toUpperCase()}
                         </Text>
                       </TouchableOpacity>
                     ))}
@@ -3925,91 +4271,85 @@ export const AdminDashboard: React.FC = () => {
                       {editUserGenIds.length} asignada{editUserGenIds.length > 1 ? 's' : ''}
                     </Text>
                   </View>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 6 }}>
-                    <View style={{ flexDirection: 'row', gap: 8 }}>
-                      {generators.map((g) => {
-                        const isSel = editUserGenIds.includes(g.id);
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
+                    {generators.map((g) => {
+                      const isSel = editUserGenIds.includes(g.id);
+                      return (
+                        <TouchableOpacity
+                          key={g.id}
+                          style={[
+                            styles.chipBtn,
+                            { backgroundColor: inputBg, borderColor: isSel ? colors.primary : borderCol },
+                            isSel && { backgroundColor: colors.primary }
+                          ]}
+                          onPress={() => {
+                            toggleEditUserGenId(g.id);
+                            if (g.companyId) setEditUserCompanyId(g.companyId);
+                            if (g.departmentId) setEditUserDeptId(g.departmentId);
+                          }}
+                        >
+                          <MaterialCommunityIcons 
+                            name={isSel ? "check-circle" : "engine"} 
+                            size={15} 
+                            color={isSel ? (isDark ? '#09090B' : '#FFFFFF') : textSecondary} 
+                          />
+                          <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
+                            {g.name}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                {/* Empresa y Departamento */}
+                <View style={{ gap: 12 }}>
+                  <View>
+                    <Text style={[styles.label, { fontFamily: F.semibold, color: textSecondary }]}>Empresa:</Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      {companies.map((c) => {
+                        const isSel = (editUserCompanyId || companies[0]?.id) === c.id;
                         return (
                           <TouchableOpacity
-                            key={g.id}
+                            key={c.id}
                             style={[
                               styles.chipBtn,
                               { backgroundColor: inputBg, borderColor: isSel ? colors.primary : borderCol },
-                              isSel && { backgroundColor: colors.primary, borderWidth: 1 }
+                              isSel && { backgroundColor: colors.primary }
                             ]}
-                            onPress={() => {
-                              toggleEditUserGenId(g.id);
-                              if (g.companyId) setEditUserCompanyId(g.companyId);
-                              if (g.departmentId) setEditUserDeptId(g.departmentId);
-                            }}
+                            onPress={() => setEditUserCompanyId(c.id)}
                           >
-                            <MaterialCommunityIcons 
-                              name={isSel ? "check-circle" : "engine"} 
-                              size={15} 
-                              color={isSel ? (isDark ? '#001136' : '#FFFFFF') : textSecondary} 
-                            />
-                            <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
-                              {g.name}
+                            <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
+                              {c.name}
                             </Text>
                           </TouchableOpacity>
                         );
                       })}
                     </View>
-                  </ScrollView>
-                </View>
-
-                {/* Empresa y Departamento */}
-                <View style={{ flexDirection: isMobile ? 'column' : 'row', gap: 14 }}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.label, { fontFamily: F.semibold, color: textSecondary }]}>Empresa:</Text>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                      <View style={{ flexDirection: 'row', gap: 6 }}>
-                        {companies.map((c) => {
-                          const isSel = (editUserCompanyId || companies[0]?.id) === c.id;
-                          return (
-                            <TouchableOpacity
-                              key={c.id}
-                              style={[
-                                styles.chipBtn,
-                                { backgroundColor: inputBg, borderColor: isSel ? colors.primary : borderCol },
-                                isSel && { backgroundColor: colors.primary, borderWidth: 1 }
-                              ]}
-                              onPress={() => setEditUserCompanyId(c.id)}
-                            >
-                              <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
-                                {c.name}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-                    </ScrollView>
                   </View>
 
-                  <View style={{ flex: 1 }}>
+                  <View>
                     <Text style={[styles.label, { fontFamily: F.semibold, color: textSecondary }]}>Departamento:</Text>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                      <View style={{ flexDirection: 'row', gap: 6 }}>
-                        {departments.map((d) => {
-                          const isSel = (editUserDeptId || departments[0]?.id) === d.id;
-                          return (
-                            <TouchableOpacity
-                              key={d.id}
-                              style={[
-                                styles.chipBtn,
-                                { backgroundColor: inputBg, borderColor: isSel ? '#00ae78' : borderCol },
-                                isSel && { backgroundColor: '#00ae78', borderWidth: 1 }
-                              ]}
-                              onPress={() => setEditUserDeptId(d.id)}
-                            >
-                              <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? '#FFFFFF' : textPrimary }}>
-                                {d.name}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-                    </ScrollView>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      {departments.map((d) => {
+                        const isSel = (editUserDeptId || departments[0]?.id) === d.id;
+                        return (
+                          <TouchableOpacity
+                            key={d.id}
+                            style={[
+                              styles.chipBtn,
+                              { backgroundColor: inputBg, borderColor: isSel ? '#00ae78' : borderCol },
+                              isSel && { backgroundColor: '#00ae78' }
+                            ]}
+                            onPress={() => setEditUserDeptId(d.id)}
+                          >
+                            <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? '#FFFFFF' : textPrimary }}>
+                              {d.name}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
                   </View>
                 </View>
 
@@ -4027,33 +4367,31 @@ export const AdminDashboard: React.FC = () => {
                       No hay vehículos registrados todavía.
                     </Text>
                   ) : (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                      <View style={{ flexDirection: 'row', gap: 8 }}>
-                        {vehicles.map(v => {
-                          const isSel = editUserVehicleIds.includes(v.id);
-                          return (
-                            <TouchableOpacity
-                              key={v.id}
-                              style={[
-                                styles.chipBtn,
-                                { backgroundColor: inputBg, borderColor: isSel ? '#8B5CF6' : borderCol },
-                                isSel && { backgroundColor: '#8B5CF6', borderWidth: 1 },
-                              ]}
-                              onPress={() => toggleEditUserVehicleId(v.id)}
-                            >
-                              <MaterialIcons
-                                name={v.vehicleType === 'car' ? 'directions-car' : 'two-wheeler'}
-                                size={14}
-                                color={isSel ? '#FFFFFF' : textSecondary}
-                              />
-                              <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? '#FFFFFF' : textPrimary }}>
-                                {v.brand} {v.model}{v.plate ? ` (${v.plate})` : ''}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-                    </ScrollView>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                      {vehicles.map(v => {
+                        const isSel = editUserVehicleIds.includes(v.id);
+                        return (
+                          <TouchableOpacity
+                            key={v.id}
+                            style={[
+                              styles.chipBtn,
+                              { backgroundColor: inputBg, borderColor: isSel ? '#8B5CF6' : borderCol },
+                              isSel && { backgroundColor: '#8B5CF6' },
+                            ]}
+                            onPress={() => toggleEditUserVehicleId(v.id)}
+                          >
+                            <MaterialIcons
+                              name={v.vehicleType === 'car' ? 'directions-car' : 'two-wheeler'}
+                              size={14}
+                              color={isSel ? '#FFFFFF' : textSecondary}
+                            />
+                            <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? '#FFFFFF' : textPrimary }}>
+                              {v.brand} {v.model}{v.plate ? ` (${v.plate})` : ''}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
                   )}
                 </View>
 
@@ -4072,8 +4410,8 @@ export const AdminDashboard: React.FC = () => {
                   style={[styles.submitUserBtn, { backgroundColor: colors.primary, marginTop: 0 }]}
                   onPress={handleSaveUserEdits}
                 >
-                  <MaterialIcons name="save" size={17} color={isDark ? '#001136' : '#FFFFFF'} />
-                  <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF' }}>Guardar Cambios</Text>
+                  <MaterialIcons name="save" size={17} color={isDark ? '#09090B' : '#FFFFFF'} />
+                  <Text style={{ fontFamily: F.bold, color: isDark ? '#09090B' : '#FFFFFF' }}>Guardar Cambios</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -4098,7 +4436,7 @@ export const AdminDashboard: React.FC = () => {
             
             <View style={[styles.modalHeader, { borderBottomColor: borderCol }]}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                <View style={[styles.modalIconBadge, { backgroundColor: isDark ? '#0a2558' : 'rgba(0,17,54,0.08)' }]}>
+                <View style={[styles.modalIconBadge, { backgroundColor: isDark ? '#18181D' : 'rgba(0,17,54,0.08)' }]}>
                   <MaterialIcons name="business" size={20} color={colors.primary} />
                 </View>
                 <View style={{ flex: 1 }}>
@@ -4143,6 +4481,71 @@ export const AdminDashboard: React.FC = () => {
                   />
                 </View>
 
+                <View>
+                  <Text style={[styles.label, { fontFamily: F.semibold, color: textSecondary }]}>Clasificación de la Empresa (Habilita Parrilla Radial):</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+                    {(
+                      [
+                        { id: 'general', label: 'Empresa / Sede General', icon: 'business' },
+                        { id: 'radio', label: 'Estación de Radio (Con Parrilla)', icon: 'radio' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = compType === opt.id;
+                      const accent = opt.id === 'radio' ? '#0D9488' : colors.primary;
+                      return (
+                        <TouchableOpacity
+                          key={opt.id}
+                          style={[
+                            styles.chipBtn,
+                            {
+                              backgroundColor: active
+                                ? opt.id === 'radio'
+                                  ? 'rgba(13, 148, 136, 0.16)'
+                                  : colors.primary
+                                : inputBg,
+                              borderWidth: 1,
+                              borderColor: active ? accent : borderCol,
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 6,
+                            },
+                          ]}
+                          onPress={() => setCompType(opt.id)}
+                        >
+                          <MaterialIcons
+                            name={opt.icon}
+                            size={15}
+                            color={
+                              active
+                                ? opt.id === 'radio'
+                                  ? '#0D9488'
+                                  : isDark
+                                    ? '#09090B'
+                                    : '#FFFFFF'
+                                : textSecondary
+                            }
+                          />
+                          <Text
+                            style={{
+                              fontFamily: active ? F.bold : F.semibold,
+                              fontSize: 11.5,
+                              color: active
+                                ? opt.id === 'radio'
+                                  ? '#0D9488'
+                                  : isDark
+                                    ? '#09090B'
+                                    : '#FFFFFF'
+                                : textPrimary,
+                            }}
+                          >
+                            {opt.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+
                 {/* Montar Imagen de la Empresa */}
                 <ImageUploader
                   label="Fotografía / Fachada de la Empresa (Subir o Pegar URL):"
@@ -4171,8 +4574,8 @@ export const AdminDashboard: React.FC = () => {
                   style={[styles.submitUserBtn, { backgroundColor: colors.primary, marginTop: 0 }]}
                   onPress={handleSaveCompany}
                 >
-                  <MaterialIcons name="save" size={17} color={isDark ? '#001136' : '#FFFFFF'} />
-                  <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF' }}>Guardar Empresa</Text>
+                  <MaterialIcons name="save" size={17} color={isDark ? '#09090B' : '#FFFFFF'} />
+                  <Text style={{ fontFamily: F.bold, color: isDark ? '#09090B' : '#FFFFFF' }}>Guardar Empresa</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -4197,7 +4600,7 @@ export const AdminDashboard: React.FC = () => {
             
             <View style={[styles.modalHeader, { borderBottomColor: borderCol }]}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                <View style={[styles.modalIconBadge, { backgroundColor: isDark ? '#0a2558' : 'rgba(0,17,54,0.08)' }]}>
+                <View style={[styles.modalIconBadge, { backgroundColor: isDark ? '#18181D' : 'rgba(0,17,54,0.08)' }]}>
                   <MaterialIcons name="domain" size={20} color="#00ae78" />
                 </View>
                 <View style={{ flex: 1 }}>
@@ -4248,7 +4651,7 @@ export const AdminDashboard: React.FC = () => {
                             ]}
                             onPress={() => setDeptCompanyId(c.id)}
                           >
-                            <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
+                            <Text style={{ fontFamily: F.bold, fontSize: 11, color: isSel ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
                               {c.name}
                             </Text>
                           </TouchableOpacity>
@@ -4298,8 +4701,8 @@ export const AdminDashboard: React.FC = () => {
                   style={[styles.submitUserBtn, { backgroundColor: colors.primary, marginTop: 0 }]}
                   onPress={handleSaveDept}
                 >
-                  <MaterialIcons name="save" size={17} color={isDark ? '#001136' : '#FFFFFF'} />
-                  <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF' }}>Guardar Departamento</Text>
+                  <MaterialIcons name="save" size={17} color={isDark ? '#09090B' : '#FFFFFF'} />
+                  <Text style={{ fontFamily: F.bold, color: isDark ? '#09090B' : '#FFFFFF' }}>Guardar Departamento</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -4339,7 +4742,7 @@ export const AdminDashboard: React.FC = () => {
             {/* Modal Header */}
             <View style={[styles.modalHeader, { borderBottomColor: borderCol }]}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                <View style={[styles.modalIconBadge, { backgroundColor: isDark ? '#0a2558' : 'rgba(0,17,54,0.08)' }]}>
+                <View style={[styles.modalIconBadge, { backgroundColor: isDark ? '#18181D' : 'rgba(0,17,54,0.08)' }]}>
                   <MaterialIcons name="flash-off" size={20} color="#EF4444" />
                 </View>
                 <View style={{ flex: 1 }}>
@@ -4385,8 +4788,8 @@ export const AdminDashboard: React.FC = () => {
                         ]}
                         onPress={() => setOutageGenId(g.id)}
                       >
-                        <MaterialCommunityIcons name="engine" size={15} color={isSel ? (isDark ? '#001136' : '#FFFFFF') : textPrimary} />
-                        <Text style={{ fontFamily: F.bold, fontSize: 12, color: isSel ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
+                        <MaterialCommunityIcons name="engine" size={15} color={isSel ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary} />
+                        <Text style={{ fontFamily: F.bold, fontSize: 12, color: isSel ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
                           {g.name}
                         </Text>
                         <Text style={{ fontFamily: F.regular, fontSize: 10, color: isSel ? (isDark ? 'rgba(0,17,54,0.7)' : 'rgba(255,255,255,0.8)') : textSecondary }}>
@@ -4552,8 +4955,8 @@ export const AdminDashboard: React.FC = () => {
                   style={[styles.submitUserBtn, { backgroundColor: colors.primary, marginTop: 0 }]}
                   onPress={handleSaveOutage}
                 >
-                  <MaterialIcons name="save" size={17} color={isDark ? '#001136' : '#FFFFFF'} />
-                  <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF' }}>
+                  <MaterialIcons name="save" size={17} color={isDark ? '#09090B' : '#FFFFFF'} />
+                  <Text style={{ fontFamily: F.bold, color: isDark ? '#09090B' : '#FFFFFF' }}>
                     {editingOutage ? 'Guardar Cambios' : 'Registrar Corte'}
                   </Text>
                 </TouchableOpacity>
@@ -4842,8 +5245,7 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   kpiCard: {
-    flex: 1,
-    minWidth: 180,
+    width: '100%',
     borderRadius: 14,
     padding: 16,
     borderLeftWidth: 4,
@@ -5107,9 +5509,13 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   chipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 6,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
   },
   catalogThumbCard: {
     width: 100,
@@ -5202,8 +5608,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   orgCard: {
-    flex: 1,
-    minWidth: 280,
+    width: '100%',
     borderRadius: 12,
     borderWidth: 1,
     overflow: 'hidden',
@@ -5249,8 +5654,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   miniStatBox: {
-    flex: 1,
-    minWidth: 140,
+    width: '100%',
     padding: 14,
     borderRadius: 10,
     borderWidth: 1,

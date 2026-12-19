@@ -67,7 +67,7 @@ const TABLE_SCHEMAS = {
   },
   companies: {
     pk: 'id',
-    cols: new Set(['id', 'name', 'description', 'image_url', 'created_at']),
+    cols: new Set(['id', 'name', 'description', 'image_url', 'company_type', 'created_at']),
     jsonbCols: new Set(),
     nullableEmptyCols: new Set(['created_at']),
     defaultOrder: 'created_at ASC',
@@ -158,6 +158,34 @@ const TABLE_SCHEMAS = {
       'temperature_c', 'cycles_count', 'created_at',
     ]),
     defaultOrder: 'reported_at DESC',
+  },
+  radio_programs: {
+    pk: 'id',
+    cols: new Set([
+      'id', 'company_id', 'company_name', 'department_id', 'department_name',
+      'name', 'start_time', 'end_time', 'days_label', 'schedule_label',
+      'host_name', 'station_name', 'is_active', 'created_at',
+    ]),
+    jsonbCols: new Set(),
+    nullableEmptyCols: new Set(['created_at']),
+    defaultOrder: 'start_time ASC, created_at ASC',
+  },
+  reception_entries: {
+    pk: 'id',
+    cols: new Set([
+      'id', 'visit_category', 'visitor_full_name', 'visitor_dni', 'visitor_phone',
+      'program_id', 'program_name', 'guest_count', 'program_guests',
+      'visit_reason_detail', 'target_department_id', 'target_department_name',
+      'host_person', 'entry_date', 'entry_at', 'exit_at', 'attendance_status',
+      'attended', 'attended_at', 'attended_by', 'evidence_image_url',
+      'recorded_by_user_id', 'recorded_by_name', 'recorded_by_email',
+      'notes', 'created_at',
+    ]),
+    jsonbCols: new Set(['program_guests']),
+    nullableEmptyCols: new Set([
+      'guest_count', 'entry_at', 'exit_at', 'attended_at', 'created_at',
+    ]),
+    defaultOrder: 'entry_at DESC',
   },
 };
 

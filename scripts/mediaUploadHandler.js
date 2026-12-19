@@ -11,6 +11,7 @@ const ALLOWED_FOLDERS = new Set([
   'vehicles',
   'vehicle-docs',
   'manuals',
+  'reception-docs',
   'general',
 ]);
 

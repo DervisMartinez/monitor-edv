@@ -37,7 +37,7 @@ export const LandingScreen: React.FC<Props> = ({ onEnter, isLoggedIn = false }) 
       {/* Top Navbar */}
       <View style={[styles.navbar, { borderBottomColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)' }]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={[styles.navLogoCard, { backgroundColor: isDark ? '#1F2E54' : '#FBFBF5', borderWidth: 1, borderColor: isDark ? '#40606E' : '#B4BCC8' }]}>
+          <View style={[styles.navLogoCard, { backgroundColor: isDark ? '#000000' : '#FBFBF5', borderWidth: 1, borderColor: isDark ? 'rgba(255,255,255,0.18)' : '#B4BCC8' }]}>
             <Image 
               source={isDark ? require('../../../assets/images/LOGO-EMPRESASDELVALLE.png') : require('../../../assets/images/EMPRESASDELVALLE-AZUL.png')} 
               style={{ width: '85%', height: '85%' }}
@@ -48,7 +48,7 @@ export const LandingScreen: React.FC<Props> = ({ onEnter, isLoggedIn = false }) 
             <Text style={{ fontFamily: F.extrabold, color: colors.onSurface, fontSize: 16, letterSpacing: 1.5, textTransform: 'uppercase' }}>
               EMPRESAS DEL VALLE
             </Text>
-            <Text style={{ fontFamily: F.bold, color: isDark ? '#bdd2fe' : '#4b5f84', fontSize: 11, letterSpacing: 1 }}>
+            <Text style={{ fontFamily: F.bold, color: isDark ? '#A1A1AA' : '#4b5f84', fontSize: 11, letterSpacing: 1 }}>
               EDV MONITOR • RED ENERGÉTICA
             </Text>
           </View>
@@ -58,7 +58,7 @@ export const LandingScreen: React.FC<Props> = ({ onEnter, isLoggedIn = false }) 
           style={[styles.loginBtn, { backgroundColor: colors.primary }]}
           onPress={onEnter}
         >
-          <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF', fontSize: 13 }}>
+          <Text style={{ fontFamily: F.bold, color: isDark ? '#09090B' : '#FFFFFF', fontSize: 13 }}>
             {isLoggedIn ? 'Ir al Panel Administrativo →' : 'Acceder a la Plataforma →'}
           </Text>
         </TouchableOpacity>
@@ -69,9 +69,9 @@ export const LandingScreen: React.FC<Props> = ({ onEnter, isLoggedIn = false }) 
         <View style={[styles.hero, { flexDirection: isWide ? 'row' : 'column', alignItems: 'center' }]}>
           <View style={{ flex: 1, paddingRight: isWide ? 40 : 0 }}>
             <View style={styles.badgeRow}>
-              <View style={[styles.badge, { backgroundColor: isDark ? 'rgba(189, 210, 254, 0.15)' : 'rgba(0, 17, 54, 0.08)' }]}>
-                <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#bdd2fe' }} />
-                <Text style={{ fontFamily: F.bold, color: isDark ? '#dae2ff' : '#001136', fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase' }}>
+              <View style={[styles.badge, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(0, 17, 54, 0.08)' }]}>
+                <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: isDark ? '#FAFAFA' : '#1F2E54' }} />
+                <Text style={{ fontFamily: F.bold, color: isDark ? '#FAFAFA' : '#001136', fontSize: 11, letterSpacing: 1.2, textTransform: 'uppercase' }}>
                   Red Corporativa • Plataforma Segura
                 </Text>
               </View>
@@ -82,7 +82,7 @@ export const LandingScreen: React.FC<Props> = ({ onEnter, isLoggedIn = false }) 
             </Text>
 
             <View style={styles.sloganInline}>
-              <Text style={{ fontFamily: F.semibold, color: isDark ? '#bdd2fe' : '#4b5f84', fontSize: 14 }}>
+              <Text style={{ fontFamily: F.semibold, color: isDark ? '#A1A1AA' : '#4b5f84', fontSize: 14 }}>
                 Construyendo el futuro hoy
               </Text>
             </View>
@@ -96,8 +96,8 @@ export const LandingScreen: React.FC<Props> = ({ onEnter, isLoggedIn = false }) 
                 style={[styles.ctaButton, { backgroundColor: colors.primary }]}
                 onPress={onEnter}
               >
-                <MaterialIcons name="dashboard" size={18} color={isDark ? '#001136' : '#FFFFFF'} />
-                <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF', fontSize: 14 }}>
+                <MaterialIcons name="dashboard" size={18} color={isDark ? '#09090B' : '#FFFFFF'} />
+                <Text style={{ fontFamily: F.bold, color: isDark ? '#09090B' : '#FFFFFF', fontSize: 14 }}>
                   {isLoggedIn ? 'Abrir Panel de Superusuario' : 'Acceder al Sistema'}
                 </Text>
               </TouchableOpacity>
@@ -106,7 +106,7 @@ export const LandingScreen: React.FC<Props> = ({ onEnter, isLoggedIn = false }) 
 
           {/* Plant Hero Image */}
           <View style={{ flex: 1, alignItems: 'center', marginTop: isWide ? 0 : 30 }}>
-            <View style={[styles.heroImgCard, { backgroundColor: isDark ? '#191C24' : '#F1F4F9' }]}>
+            <View style={[styles.heroImgCard, { backgroundColor: isDark ? '#111114' : '#F1F4F9' }]}>
               <Image 
                 source={GENERATOR_CATALOG[0].imageRes} 
                 style={{ width: '100%', height: 260 }} 

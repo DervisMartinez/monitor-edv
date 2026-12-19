@@ -6,10 +6,19 @@ import {
   HorometerRecord, 
   PowerOutage, 
   AppUser,
+  AppUserRole,
   GeneratorComponentType,
   Company,
   Department
 } from '../../domain/entities/Generator';
+import {
+  RadioProgram,
+  ReceptionEntry,
+  VisitCategory,
+  AttendanceStatus,
+  ProgramGuestMember,
+} from '../../domain/entities/Reception';
+import { DEFAULT_RADIO_PROGRAMS, getLocalDateKey } from '../../constants/reception';
 import { 
   Vehicle, 
   VehicleType, 
@@ -529,7 +538,7 @@ export interface GeneratorContextType {
     id: string; 
     email: string; 
     fullName: string; 
-    role: 'superadmin' | 'operador' | 'tecnico';
+    role: AppUserRole;
     assignedGeneratorId?: string;
     assignedGeneratorIds?: string[];
     assignedGeneratorName?: string;
@@ -548,6 +557,7 @@ export interface GeneratorContextType {
   } | null;
   userGenerators: Generator[];
   isSuperUser: boolean;
+  isReceptionUser: boolean;
   isAuthenticated: boolean;
   hasSyncedOnce: boolean;
   syncNow: () => Promise<void>;
@@ -591,7 +601,7 @@ export interface GeneratorContextType {
     email: string; 
     password?: string; 
     fullName: string; 
-    role: 'superadmin' | 'operador' | 'tecnico'; 
+    role: AppUserRole; 
     assignedGeneratorId?: string;
     assignedGeneratorIds?: string[];
     assignedGeneratorName?: string;
@@ -610,7 +620,7 @@ export interface GeneratorContextType {
   loginDirectly: (
     email: string, 
     fullName?: string, 
-    role?: 'superadmin' | 'operador' | 'tecnico',
+    role?: AppUserRole,
     assignedGeneratorId?: string,
     assignedGeneratorName?: string,
     explicitUserId?: string,
@@ -647,6 +657,17 @@ export interface GeneratorContextType {
   ) => Promise<BatteryPercentageReport>;
   updateBatteryReport: (id: string, updates: Partial<BatteryPercentageReport>) => Promise<void>;
   deleteBatteryReport: (id: string) => Promise<void>;
+
+  // Asistencia y Recepción (Panel Web Recepción / Superadmin)
+  radioPrograms: RadioProgram[];
+  receptionEntries: ReceptionEntry[];
+  saveRadioProgram: (program: RadioProgram) => Promise<void>;
+  deleteRadioProgram: (id: string) => Promise<void>;
+  addReceptionEntry: (
+    entry: Omit<ReceptionEntry, 'id' | 'createdAt'>
+  ) => Promise<ReceptionEntry>;
+  updateReceptionEntry: (id: string, updates: Partial<ReceptionEntry>) => Promise<void>;
+  deleteReceptionEntry: (id: string) => Promise<void>;
 }
 
 const GeneratorContext = createContext<GeneratorContextType | undefined>(undefined);
@@ -667,6 +688,8 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
   const [vehicleDocuments, setVehicleDocuments] = useState<VehicleDocument[]>([]);
   const [inverters, setInverters] = useState<InverterSystem[]>([]);
   const [batteryReports, setBatteryReports] = useState<BatteryPercentageReport[]>([]);
+  const [radioPrograms, setRadioPrograms] = useState<RadioProgram[]>(DEFAULT_RADIO_PROGRAMS);
+  const [receptionEntries, setReceptionEntries] = useState<ReceptionEntry[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
   const [hasSyncedOnce, setHasSyncedOnce] = useState(false);
   const [isAddingMoto, setIsAddingMoto] = useState(false);
@@ -676,6 +699,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
   const currentUser = useMemo(() => {
     const email = (sessionUser?.email || 'admin@empresasdelvalle.com').trim().toLowerCase();
     const isSuper = email.includes('admin') || email.includes('super') || email.includes('gerencia');
+    const isRecEmail = email.includes('recepcion');
     const matched = appUsers.find(u => u.email.toLowerCase() === email);
 
     let assignedIds: string[] = [];
@@ -699,7 +723,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           ? `${sessionUser.user_metadata.first_name} ${sessionUser.user_metadata.last_name || ''}`.trim()
           : 'Super Administrador Empresas del Valle'
       ),
-      role: (matched?.role || sessionUser?.user_metadata?.role || (isSuper ? 'superadmin' : 'operador')) as 'superadmin' | 'operador' | 'tecnico',
+      role: (matched?.role || sessionUser?.user_metadata?.role || (isSuper ? 'superadmin' : isRecEmail ? 'recepcion' : 'operador')) as AppUserRole,
       assignedGeneratorId: matched?.assignedGeneratorId || assignedIds[0] || sessionUser?.user_metadata?.assigned_generator,
       assignedGeneratorIds: assignedIds,
       assignedGeneratorName: matched?.assignedGeneratorName || sessionUser?.user_metadata?.assigned_generator_name,
@@ -719,6 +743,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
   }, [sessionUser, appUsers]);
 
   const isSuperUser = currentUser.role === 'superadmin';
+  const isReceptionUser = currentUser.role === 'recepcion';
 
   // Plantas permitidas según oficina / asignación del usuario
   const userGenerators = useMemo(() => {
@@ -830,7 +855,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         }
 
         // 2. Load cached local storage
-        const [savedGens, savedLogs, savedOutages, savedServices, savedUsers, savedActiveId, savedActiveVehId, savedCompanies, savedDepts, savedVehicles, savedVehServices, savedVehOdometers, savedVehDocs, savedInverters, savedBatteryReports] = await Promise.all([
+        const [savedGens, savedLogs, savedOutages, savedServices, savedUsers, savedActiveId, savedActiveVehId, savedCompanies, savedDepts, savedVehicles, savedVehServices, savedVehOdometers, savedVehDocs, savedInverters, savedBatteryReports, savedRadioPrograms, savedReceptionEntries] = await Promise.all([
           AsyncStorage.getItem('@generators_fleet'),
           AsyncStorage.getItem('@horometer_logs'),
           AsyncStorage.getItem('@power_outages'),
@@ -846,6 +871,8 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           AsyncStorage.getItem('@edv_vehicle_documents'),
           AsyncStorage.getItem('@edv_inverters'),
           AsyncStorage.getItem('@edv_battery_reports'),
+          AsyncStorage.getItem('@edv_radio_programs'),
+          AsyncStorage.getItem('@edv_reception_entries'),
         ]);
 
         if (savedGens) {
@@ -975,6 +1002,20 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           } catch {}
         }
 
+        if (savedRadioPrograms) {
+          try {
+            const parsed = JSON.parse(savedRadioPrograms);
+            if (Array.isArray(parsed)) setRadioPrograms(parsed);
+          } catch {}
+        }
+
+        if (savedReceptionEntries) {
+          try {
+            const parsed = JSON.parse(savedReceptionEntries);
+            if (Array.isArray(parsed)) setReceptionEntries(parsed);
+          } catch {}
+        }
+
         if (savedActiveId) {
           setActiveGeneratorId(savedActiveId);
         }
@@ -1058,6 +1099,8 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           .on('postgres_changes', { event: '*', schema: 'public', table: 'vehicle_documents' }, () => scheduleSync(250))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'inverter_systems' }, () => scheduleSync(250))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'battery_percentage_reports' }, () => scheduleSync(250))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'radio_programs' }, () => scheduleSync(250))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'reception_entries' }, () => scheduleSync(250))
           .subscribe();
 
         safetySyncTimer = setInterval(() => {
@@ -1160,6 +1203,8 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         vDocsRes,
         invsRes,
         batReportsRes,
+        radioProgsRes,
+        receptionRes,
       ] = bulkBundle?.tables
         ? [
             { data: bulkBundle.tables.generators || [], error: null },
@@ -1175,6 +1220,8 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
             { data: bulkBundle.tables.vehicle_documents || [], error: null },
             { data: bulkBundle.tables.inverter_systems || [], error: null },
             { data: bulkBundle.tables.battery_percentage_reports || [], error: null },
+            { data: bulkBundle.tables.radio_programs || [], error: null },
+            { data: bulkBundle.tables.reception_entries || [], error: null },
           ]
         : await Promise.all([
             supabase.from('generators').select('*').order('created_at', { ascending: true }),
@@ -1190,6 +1237,8 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
             supabase.from('vehicle_documents').select('*').order('created_at', { ascending: false }),
             supabase.from('inverter_systems').select('*').order('created_at', { ascending: true }),
             supabase.from('battery_percentage_reports').select('*').order('reported_at', { ascending: false }),
+            supabase.from('radio_programs').select('*').order('created_at', { ascending: true }),
+            supabase.from('reception_entries').select('*').order('entry_at', { ascending: false }),
           ]);
 
       const { data: cloudGens, error: gensErr } = gensRes;
@@ -1343,6 +1392,12 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
           name: c.name,
           description: c.description || '',
           imageUrl: c.image_url || '',
+          companyType:
+            c.company_type === 'radio' || c.company_type === 'general'
+              ? c.company_type
+              : /radio/i.test(c.name || '')
+                ? 'radio'
+                : 'general',
           createdAt: c.created_at,
         }));
         commitIfChanged('companies', '@edv_companies', mappedComp, setCompanies);
@@ -1534,6 +1589,77 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         });
         commitIfChanged('batteryReports', '@edv_battery_reports', mappedReports, setBatteryReports);
       }
+
+      if (!radioProgsRes.error && Array.isArray(radioProgsRes.data)) {
+        const mappedProgs: RadioProgram[] = radioProgsRes.data.map(rp => ({
+          id: rp.id,
+          companyId: rp.company_id || undefined,
+          companyName: rp.company_name || undefined,
+          departmentId: rp.department_id || undefined,
+          departmentName: rp.department_name || undefined,
+          name: rp.name,
+          startTime: rp.start_time || undefined,
+          endTime: rp.end_time || undefined,
+          daysLabel: rp.days_label || undefined,
+          scheduleLabel: rp.schedule_label || undefined,
+          hostName: rp.host_name || undefined,
+          stationName: rp.station_name || rp.company_name || undefined,
+          isActive: rp.is_active !== false,
+          createdAt: rp.created_at,
+        }));
+        commitIfChanged('radioPrograms', '@edv_radio_programs', mappedProgs, setRadioPrograms);
+      }
+
+      if (!receptionRes.error && Array.isArray(receptionRes.data)) {
+        const mappedReception: ReceptionEntry[] = receptionRes.data.map(re => {
+          let parsedGuests: ProgramGuestMember[] | undefined;
+          if (Array.isArray(re.program_guests)) {
+            parsedGuests = re.program_guests;
+          } else if (typeof re.program_guests === 'string') {
+            try {
+              const arr = JSON.parse(re.program_guests);
+              if (Array.isArray(arr)) parsedGuests = arr;
+            } catch {}
+          }
+          const rawStatus = re.attendance_status as AttendanceStatus | undefined;
+          const status: AttendanceStatus =
+            rawStatus === 'atendido' || rawStatus === 'en_espera' || rawStatus === 'no_atendido'
+              ? rawStatus
+              : re.attended
+                ? 'atendido'
+                : 'en_espera';
+          const entryAtIso = re.entry_at || re.created_at || new Date().toISOString();
+          return {
+            id: re.id,
+            visitCategory: (re.visit_category || 'visita_general') as VisitCategory,
+            visitorFullName: re.visitor_full_name || 'Visitante',
+            visitorDni: re.visitor_dni || undefined,
+            visitorPhone: re.visitor_phone || undefined,
+            programId: re.program_id || undefined,
+            programName: re.program_name || undefined,
+            guestCount: Number(re.guest_count) || (parsedGuests?.length || 1),
+            programGuests: parsedGuests && parsedGuests.length > 0 ? parsedGuests : undefined,
+            visitReasonDetail: re.visit_reason_detail || undefined,
+            targetDepartmentId: re.target_department_id || undefined,
+            targetDepartmentName: re.target_department_name || undefined,
+            hostPerson: re.host_person || undefined,
+            entryDate: re.entry_date || getLocalDateKey(entryAtIso),
+            entryAt: entryAtIso,
+            exitAt: re.exit_at || undefined,
+            attendanceStatus: status,
+            attended: status === 'atendido',
+            attendedAt: re.attended_at || undefined,
+            attendedBy: re.attended_by || undefined,
+            evidenceImageUrl: re.evidence_image_url || undefined,
+            recordedByUserId: re.recorded_by_user_id || undefined,
+            recordedByName: re.recorded_by_name || undefined,
+            recordedByEmail: re.recorded_by_email || undefined,
+            notes: re.notes || undefined,
+            createdAt: re.created_at,
+          };
+        });
+        commitIfChanged('receptionEntries', '@edv_reception_entries', mappedReception, setReceptionEntries);
+      }
     } catch (err) {
       console.warn('Supabase real-data sync error:', err);
     } finally {
@@ -1616,6 +1742,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         name: company.name,
         description: company.description || null,
         image_url: company.imageUrl || null,
+        company_type: company.companyType || (/radio/i.test(company.name || '') ? 'radio' : 'general'),
       }]);
       handleDbMutationResult(res, 'saveCompany');
     } catch (err) {
@@ -2053,7 +2180,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     email: string;
     password?: string;
     fullName: string;
-    role: 'superadmin' | 'operador' | 'tecnico';
+    role: AppUserRole;
     assignedGeneratorId?: string;
     assignedGeneratorIds?: string[];
     assignedGeneratorName?: string;
@@ -2471,7 +2598,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
   const loginDirectly = async (
     email: string, 
     fullName?: string, 
-    role: 'superadmin' | 'operador' | 'tecnico' = 'superadmin',
+    role: AppUserRole = 'superadmin',
     assignedGeneratorId?: string,
     assignedGeneratorName?: string,
     explicitUserId?: string,
@@ -2483,7 +2610,10 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
       id: explicitUserId || matched?.id || `usr-${Date.now()}`,
       email: cleanEmail,
       user_metadata: { 
-        first_name: fullName || matched?.fullName || (role === 'superadmin' ? 'Super Administrador' : 'Operador'), 
+        first_name:
+          fullName ||
+          matched?.fullName ||
+          (role === 'superadmin' ? 'Super Administrador' : role === 'recepcion' ? 'Recepción' : 'Operador'), 
         role: matched?.role || role,
         assigned_generator: assignedGeneratorId || matched?.assignedGeneratorId,
         assigned_generator_ids: extraUser?.assignedGeneratorIds || matched?.assignedGeneratorIds,
@@ -3115,6 +3245,265 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
     }
   };
 
+  // =========================================================================
+  // 9. ASISTENCIA Y RECEPCIÓN (INVITADOS, PRENSA RADIO AMÉRICA Y VISITANTES)
+  // =========================================================================
+  const persistRadioPrograms = async (newList: RadioProgram[]) => {
+    setRadioPrograms(newList);
+    try {
+      await AsyncStorage.setItem('@edv_radio_programs', JSON.stringify(newList));
+    } catch {}
+  };
+
+  const persistReceptionEntries = async (newList: ReceptionEntry[]) => {
+    setReceptionEntries(newList);
+    try {
+      await AsyncStorage.setItem('@edv_reception_entries', JSON.stringify(newList));
+    } catch {}
+  };
+
+  const saveRadioProgram = async (program: RadioProgram) => {
+    const cleanName = (program.name || '').trim();
+    if (!cleanName) return;
+    const computedSchedule =
+      program.scheduleLabel?.trim() ||
+      (program.startTime && program.endTime
+        ? `${program.startTime.trim()} - ${program.endTime.trim()}`
+        : program.startTime?.trim() || undefined);
+
+    const normalized: RadioProgram = {
+      ...program,
+      id: program.id || `prog-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      companyId: program.companyId?.trim() || undefined,
+      companyName: program.companyName?.trim() || undefined,
+      departmentId: program.departmentId?.trim() || undefined,
+      departmentName: program.departmentName?.trim() || undefined,
+      name: cleanName,
+      startTime: program.startTime?.trim() || undefined,
+      endTime: program.endTime?.trim() || undefined,
+      daysLabel: program.daysLabel?.trim() || undefined,
+      scheduleLabel: computedSchedule,
+      hostName: program.hostName?.trim() || undefined,
+      stationName: program.stationName?.trim() || program.companyName?.trim() || undefined,
+      isActive: program.isActive !== false,
+      createdAt: program.createdAt || new Date().toISOString(),
+    };
+
+    const exists = radioPrograms.some(p => p.id === normalized.id);
+    const updated = exists
+      ? radioPrograms.map(p => (p.id === normalized.id ? normalized : p))
+      : [...radioPrograms, normalized];
+    await persistRadioPrograms(updated);
+
+    try {
+      const res = await supabase.from('radio_programs').upsert([
+        {
+          id: normalized.id,
+          company_id: normalized.companyId || null,
+          company_name: normalized.companyName || null,
+          department_id: normalized.departmentId || null,
+          department_name: normalized.departmentName || null,
+          name: normalized.name,
+          start_time: normalized.startTime || null,
+          end_time: normalized.endTime || null,
+          days_label: normalized.daysLabel || null,
+          schedule_label: normalized.scheduleLabel || null,
+          host_name: normalized.hostName || null,
+          station_name: normalized.stationName || null,
+          is_active: normalized.isActive,
+          created_at: normalized.createdAt,
+        },
+      ]);
+      handleDbMutationResult(res, 'saveRadioProgram');
+    } catch (err) {
+      console.warn('Error saving radio_program in database:', err);
+    }
+  };
+
+  const deleteRadioProgram = async (id: string) => {
+    const updated = radioPrograms.filter(p => p.id !== id);
+    await persistRadioPrograms(updated);
+    try {
+      const res = await supabase.from('radio_programs').delete().eq('id', id);
+      handleDbMutationResult(res, 'deleteRadioProgram');
+    } catch (err) {
+      console.warn('Error deleting radio_program in database:', err);
+    }
+  };
+
+  const addReceptionEntry = async (
+    entryData: Omit<ReceptionEntry, 'id' | 'createdAt'>
+  ): Promise<ReceptionEntry> => {
+    const nowIso = new Date().toISOString();
+    const cleanedGuests = Array.isArray(entryData.programGuests)
+      ? entryData.programGuests
+          .filter(g => g && g.fullName && g.fullName.trim().length > 0)
+          .map(g => ({
+            ...g,
+            fullName: g.fullName.trim(),
+            dni: g.dni?.trim() || undefined,
+            phone: g.phone?.trim() || undefined,
+            roleOrTopic: g.roleOrTopic?.trim() || undefined,
+          }))
+      : [];
+
+    const headcount =
+      entryData.visitCategory === 'invitado_programa'
+        ? Math.max(1, cleanedGuests.length, Number(entryData.guestCount) || 1)
+        : Math.max(1, Number(entryData.guestCount) || 1);
+
+    const status: AttendanceStatus = entryData.attendanceStatus || (entryData.attended ? 'atendido' : 'en_espera');
+    const isAttended = status === 'atendido';
+    const entryAtIso = entryData.entryAt || nowIso;
+
+    const newEntry: ReceptionEntry = {
+      ...entryData,
+      id: `rec-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      visitorFullName:
+        entryData.visitorFullName.trim() || cleanedGuests[0]?.fullName || 'Visitante Externo',
+      visitorDni: entryData.visitorDni?.trim() || undefined,
+      visitorPhone: entryData.visitorPhone?.trim() || undefined,
+      guestCount: headcount,
+      programGuests: cleanedGuests.length > 0 ? cleanedGuests : undefined,
+      entryDate: entryData.entryDate || getLocalDateKey(entryAtIso),
+      entryAt: entryAtIso,
+      attendanceStatus: status,
+      attended: isAttended,
+      attendedAt: isAttended ? entryData.attendedAt || nowIso : undefined,
+      attendedBy: isAttended ? entryData.attendedBy || currentUser.fullName : undefined,
+      recordedByUserId: entryData.recordedByUserId || currentUser.id,
+      recordedByName: entryData.recordedByName || currentUser.fullName,
+      recordedByEmail: entryData.recordedByEmail || currentUser.email,
+      createdAt: nowIso,
+    };
+
+    const updated = [newEntry, ...receptionEntries].sort(
+      (a, b) => new Date(b.entryAt).getTime() - new Date(a.entryAt).getTime()
+    );
+    await persistReceptionEntries(updated);
+
+    try {
+      const res = await supabase.from('reception_entries').insert([
+        {
+          id: newEntry.id,
+          visit_category: newEntry.visitCategory,
+          visitor_full_name: newEntry.visitorFullName,
+          visitor_dni: newEntry.visitorDni || null,
+          visitor_phone: newEntry.visitorPhone || null,
+          program_id: newEntry.programId || null,
+          program_name: newEntry.programName || null,
+          guest_count: newEntry.guestCount,
+          program_guests: newEntry.programGuests || [],
+          visit_reason_detail: newEntry.visitReasonDetail || null,
+          target_department_id: newEntry.targetDepartmentId || null,
+          target_department_name: newEntry.targetDepartmentName || null,
+          host_person: newEntry.hostPerson || null,
+          entry_date: newEntry.entryDate,
+          entry_at: newEntry.entryAt,
+          exit_at: newEntry.exitAt || null,
+          attendance_status: newEntry.attendanceStatus,
+          attended: newEntry.attended,
+          attended_at: newEntry.attendedAt || null,
+          attended_by: newEntry.attendedBy || null,
+          evidence_image_url: newEntry.evidenceImageUrl || null,
+          recorded_by_user_id: newEntry.recordedByUserId || null,
+          recorded_by_name: newEntry.recordedByName || null,
+          recorded_by_email: newEntry.recordedByEmail || null,
+          notes: newEntry.notes || null,
+          created_at: newEntry.createdAt,
+        },
+      ]);
+      handleDbMutationResult(res, 'addReceptionEntry');
+    } catch (err) {
+      console.warn('Error inserting reception_entry in database:', err);
+    }
+
+    return newEntry;
+  };
+
+  const updateReceptionEntry = async (id: string, updates: Partial<ReceptionEntry>) => {
+    const existing = receptionEntries.find(r => r.id === id);
+    if (!existing) return;
+
+    const nextStatus: AttendanceStatus =
+      updates.attendanceStatus !== undefined
+        ? updates.attendanceStatus
+        : updates.attended !== undefined
+          ? updates.attended
+            ? 'atendido'
+            : 'en_espera'
+          : existing.attendanceStatus;
+    const nextAttended = nextStatus === 'atendido';
+    const nextAttendedAt =
+      nextAttended && !existing.attended
+        ? updates.attendedAt || new Date().toISOString()
+        : nextAttended
+          ? updates.attendedAt || existing.attendedAt
+          : undefined;
+    const nextAttendedBy = nextAttended
+      ? updates.attendedBy || existing.attendedBy || currentUser.fullName
+      : undefined;
+
+    const merged: ReceptionEntry = {
+      ...existing,
+      ...updates,
+      attendanceStatus: nextStatus,
+      attended: nextAttended,
+      attendedAt: nextAttendedAt,
+      attendedBy: nextAttendedBy,
+    };
+
+    const updatedList = receptionEntries
+      .map(r => (r.id === id ? merged : r))
+      .sort((a, b) => new Date(b.entryAt).getTime() - new Date(a.entryAt).getTime());
+    await persistReceptionEntries(updatedList);
+
+    try {
+      const dbUpdates: any = {};
+      if (updates.visitCategory !== undefined) dbUpdates.visit_category = updates.visitCategory;
+      if (updates.visitorFullName !== undefined) dbUpdates.visitor_full_name = updates.visitorFullName;
+      if (updates.visitorDni !== undefined) dbUpdates.visitor_dni = updates.visitorDni || null;
+      if (updates.visitorPhone !== undefined) dbUpdates.visitor_phone = updates.visitorPhone || null;
+      if (updates.programId !== undefined) dbUpdates.program_id = updates.programId || null;
+      if (updates.programName !== undefined) dbUpdates.program_name = updates.programName || null;
+      if (updates.guestCount !== undefined) dbUpdates.guest_count = Number(updates.guestCount) || 1;
+      if (updates.programGuests !== undefined) dbUpdates.program_guests = updates.programGuests || [];
+      if (updates.visitReasonDetail !== undefined) dbUpdates.visit_reason_detail = updates.visitReasonDetail || null;
+      if (updates.targetDepartmentId !== undefined) dbUpdates.target_department_id = updates.targetDepartmentId || null;
+      if (updates.targetDepartmentName !== undefined) dbUpdates.target_department_name = updates.targetDepartmentName || null;
+      if (updates.hostPerson !== undefined) dbUpdates.host_person = updates.hostPerson || null;
+      if (updates.entryDate !== undefined) dbUpdates.entry_date = updates.entryDate;
+      if (updates.entryAt !== undefined) dbUpdates.entry_at = updates.entryAt;
+      if (updates.exitAt !== undefined) dbUpdates.exit_at = updates.exitAt || null;
+      if (updates.attendanceStatus !== undefined || updates.attended !== undefined) {
+        dbUpdates.attendance_status = nextStatus;
+        dbUpdates.attended = nextAttended;
+        dbUpdates.attended_at = nextAttendedAt || null;
+        dbUpdates.attended_by = nextAttendedBy || null;
+      }
+      if (updates.evidenceImageUrl !== undefined) dbUpdates.evidence_image_url = updates.evidenceImageUrl || null;
+      if (updates.notes !== undefined) dbUpdates.notes = updates.notes || null;
+
+      if (Object.keys(dbUpdates).length > 0) {
+        const res = await supabase.from('reception_entries').update(dbUpdates).eq('id', id);
+        handleDbMutationResult(res, 'updateReceptionEntry');
+      }
+    } catch (err) {
+      console.warn('Error updating reception_entry in database:', err);
+    }
+  };
+
+  const deleteReceptionEntry = async (id: string) => {
+    const updatedList = receptionEntries.filter(r => r.id !== id);
+    await persistReceptionEntries(updatedList);
+    try {
+      const res = await supabase.from('reception_entries').delete().eq('id', id);
+      handleDbMutationResult(res, 'deleteReceptionEntry');
+    } catch (err) {
+      console.warn('Error deleting reception_entry in database:', err);
+    }
+  };
+
   const logout = async () => {
     try {
       await supabase.auth.signOut();
@@ -3160,6 +3549,7 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         currentUser,
         userGenerators,
         isSuperUser,
+        isReceptionUser,
         isAuthenticated: Boolean(sessionUser),
         hasSyncedOnce,
         syncNow: syncFromSupabase,
@@ -3227,6 +3617,15 @@ export const MotoProvider = ({ children }: { children: ReactNode }) => {
         addBatteryReport,
         updateBatteryReport,
         deleteBatteryReport,
+
+        // Asistencia y Recepción (Panel Web Recepción / Superadmin)
+        radioPrograms,
+        receptionEntries,
+        saveRadioProgram,
+        deleteRadioProgram,
+        addReceptionEntry,
+        updateReceptionEntry,
+        deleteReceptionEntry,
       }}
     >
       {children}

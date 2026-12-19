@@ -62,6 +62,7 @@
     "lint": "expo lint",
     "db:migrate": "node scripts/setupEdvDatabase.js",
     "db:inverters": "node scripts/setupInverterBatteryTables.js",
+    "db:reception": "node scripts/setupReceptionTables.js",
     "db:setup": "node scripts/setupSupabase.js",
     "db:storage": "node scripts/setupStorage.js",
     "db:docs": "node scripts/setupDocs.js",

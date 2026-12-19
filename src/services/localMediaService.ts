@@ -14,6 +14,7 @@ export type MediaFolder =
   | 'vehicles'
   | 'vehicle-docs'
   | 'manuals'
+  | 'reception-docs'
   | 'general';
 
 export interface UploadMediaResult {

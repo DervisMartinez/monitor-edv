@@ -43,6 +43,7 @@ import {
 } from '../../../domain/entities/Vehicle';
 import { resolveDownloadUrl, resolveMediaUri } from '../../../services/localMediaService';
 import { printStandaloneHtml, resolveAssetAsDataUri } from '../../utils/webPrint';
+import { getResponsiveColumns, getWebGridStyle } from '../../utils/webLayout';
 import { generateDocumentationReportHTML } from './documentationPrintTemplate';
 
 const EDV_LOGO_ASSET = require('../../../../assets/images/EMPRESASDELVALLE-AZUL.png');
@@ -216,14 +217,14 @@ export const DocumentationSection: React.FC<DocumentationSectionProps> = ({
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
 
   // Theme tokens faithful to EDV Monitor (AdminDashboard)
-  const cardBg = isDark ? '#001136' : '#FFFFFF';
-  const subSurfaceBg = isDark ? '#0a2558' : '#F4F6FA';
-  const codeBg = isDark ? '#060F24' : '#091428';
+  const cardBg = isDark ? '#111114' : '#FFFFFF';
+  const subSurfaceBg = isDark ? '#18181D' : '#F4F6FA';
+  const codeBg = isDark ? '#0A0A0D' : '#091428';
   const borderCol = isDark ? 'rgba(255,255,255,0.10)' : 'rgba(15,23,42,0.10)';
   const textPrimary = colors.onSurface;
   const textSecondary = colors.onSurfaceVariant;
   const accentPrimary = colors.primary;
-  const onAccent = isDark ? '#001136' : '#FFFFFF';
+  const onAccent = isDark ? '#09090B' : '#FFFFFF';
 
   const hasSearch = searchQuery.trim().length > 0;
 
@@ -1049,7 +1050,7 @@ export const DocumentationSection: React.FC<DocumentationSectionProps> = ({
             <TextInput
               value={searchQuery}
               onChangeText={setSearchQuery}
-              placeholder="Buscar manual, tabla Supabase, archivo, comando o síntoma..."
+              placeholder="Buscar manual, guía, tabla o archivo..."
               placeholderTextColor={textSecondary}
               style={[
                 styles.searchInput,
@@ -1123,7 +1124,17 @@ export const DocumentationSection: React.FC<DocumentationSectionProps> = ({
             </View>
           </View>
 
-          <View style={styles.downloadsGrid}>
+          <View
+            style={getWebGridStyle(
+              getResponsiveColumns(width, {
+                mobile: 1,
+                tablet: 2,
+                desktop: 3,
+                desktopBreakpoint: 1260,
+              }),
+              14
+            )}
+          >
             {DOC_DOWNLOAD_CATALOG.map((pkg) => (
               <View
                 key={pkg.id}
@@ -1132,7 +1143,7 @@ export const DocumentationSection: React.FC<DocumentationSectionProps> = ({
                   {
                     backgroundColor: cardBg,
                     borderColor: borderCol,
-                    width: isMobile ? '100%' : width >= 1260 ? '32.2%' : '48.8%',
+                    width: '100%',
                   },
                 ]}
               >
@@ -1290,7 +1301,17 @@ export const DocumentationSection: React.FC<DocumentationSectionProps> = ({
                 Estado Actual Sincronizado en Vivo (Runtime)
               </Text>
             </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+            <View
+              style={getWebGridStyle(
+                getResponsiveColumns(width, {
+                  mobile: 1,
+                  tablet: 2,
+                  desktop: 4,
+                  desktopBreakpoint: 1180,
+                }),
+                10
+              )}
+            >
               {[
                 { label: 'Plantas Eléctricas', val: generators.length, detail: `${horometerLogs.length} horómetros · ${outages.length} cortes · ${services.length} servicios` },
                 { label: 'Flota Vehicular', val: vehicles.length, detail: `${vehicleServices.length} servicios/cargas · ${vehicleOdometerLogs.length} odómetros · ${vehicleDocuments.length} papeles` },
@@ -1304,7 +1325,7 @@ export const DocumentationSection: React.FC<DocumentationSectionProps> = ({
                     {
                       backgroundColor: subSurfaceBg,
                       borderColor: borderCol,
-                      minWidth: isMobile ? '100%' : 210,
+                      width: '100%',
                     },
                   ]}
                 >

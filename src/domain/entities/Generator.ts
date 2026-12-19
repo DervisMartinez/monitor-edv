@@ -62,12 +62,22 @@ export interface PowerOutage {
   createdAt?: string;
 }
 
+export type CompanyBusinessType = 'general' | 'radio';
+
 export interface Company {
   id: string;
   name: string;
   imageUrl?: string;
   description?: string;
+  companyType?: CompanyBusinessType;
   createdAt?: string;
+}
+
+export function isRadioCompany(company?: Pick<Company, 'name' | 'companyType'> | null): boolean {
+  if (!company) return false;
+  if (company.companyType === 'radio') return true;
+  if (company.companyType === 'general') return false;
+  return /radio/i.test(company.name || '');
 }
 
 export interface Department {
@@ -110,11 +120,13 @@ export interface Generator {
   vehicleType?: string;
 }
 
+export type AppUserRole = 'superadmin' | 'operador' | 'tecnico' | 'recepcion';
+
 export interface AppUser {
   id: string;
   email: string;
   fullName: string;
-  role: 'superadmin' | 'operador' | 'tecnico';
+  role: AppUserRole;
   password?: string;
   assignedGeneratorId?: string;
   assignedGeneratorName?: string; // Planta principal

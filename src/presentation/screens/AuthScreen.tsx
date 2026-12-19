@@ -22,6 +22,7 @@ import { EDVPalette } from '../../constants/colors';
 import { LegalDocModal, LegalDocType } from '../components/LegalDocModal';
 import { ForgotPasswordModal, ForgotPasswordStep } from '../components/ForgotPasswordModal';
 import { AppUser } from '../../domain/entities/Generator';
+import { isWebPlatform } from '../utils/platformMode';
 
 interface Props {
   onBack?: () => void;
@@ -45,6 +46,7 @@ export const AuthScreen: React.FC<Props> = ({
   const { loginDirectly, appUsers } = useMyMoto();
   const { width: windowWidth } = useWindowDimensions();
   const isDesktop = windowWidth >= 960;
+  const isWeb = isWebPlatform();
   
   // Auth state (Inicio de sesión exclusivo para usuarios autorizados)
   const [loading, setLoading] = useState(false);
@@ -80,17 +82,17 @@ export const AuthScreen: React.FC<Props> = ({
     extrabold: 'Montserrat_800ExtraBold',
   };
 
-  // Tokens oficiales según Empresas Del Valle Design System (PALETAEDV.jpg)
+  // Tokens oficiales según Empresas Del Valle Design System (Web dark usa negro puro)
   const tokens = {
-    primary: isDark ? '#38BDF8' : EDVPalette.corporateNavy,
+    primary: isDark ? (isWeb ? '#FAFAFA' : '#38BDF8') : EDVPalette.corporateNavy,
     secondary: '#10B981',
     tertiary: '#059669',
     alert: '#EF4444',
-    surface: isDark ? EDVPalette.darkNavy : EDVPalette.warmWhite,
-    surfaceCard: isDark ? EDVPalette.deepPetrol : '#FFFFFF',
-    surfaceContainer: isDark ? '#254454' : '#F0EFE6',
-    surfaceHigh: isDark ? '#33576A' : '#CFCDBC',
-    outline: isDark ? EDVPalette.steelTeal : EDVPalette.softSlate,
+    surface: isDark ? (isWeb ? '#050507' : EDVPalette.darkNavy) : EDVPalette.warmWhite,
+    surfaceCard: isDark ? (isWeb ? '#111114' : EDVPalette.deepPetrol) : '#FFFFFF',
+    surfaceContainer: isDark ? (isWeb ? '#18181D' : '#254454') : '#F0EFE6',
+    surfaceHigh: isDark ? (isWeb ? '#27272A' : '#33576A') : '#CFCDBC',
+    outline: isDark ? (isWeb ? '#3F3F46' : EDVPalette.steelTeal) : EDVPalette.softSlate,
   };
 
   const handleAuth = async () => {
@@ -228,9 +230,11 @@ export const AuthScreen: React.FC<Props> = ({
     }
   };
 
-  // Fondo con degradado arquitectónico corporativo Empresas Del Valle
+  // Fondo con degradado arquitectónico corporativo Empresas Del Valle (Web dark usa negro puro)
   const bgColors = isDark 
-    ? (['#0a2558', '#001136', '#000b21'] as const)
+    ? (isWeb
+        ? (['#141418', '#09090B', '#000000'] as const)
+        : (['#0a2558', '#001136', '#000b21'] as const))
     : (['#f9f9f9', '#f3f3f4', '#eeeeee'] as const);
 
   return (
@@ -253,13 +257,13 @@ export const AuthScreen: React.FC<Props> = ({
               {isDesktop && (
                 <View style={styles.desktopHeroColumn}>
                   <View style={styles.brandHeroBadge}>
-                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: isDark ? '#bdd2fe' : tokens.primary }} />
-                    <Text style={[styles.brandHeroBadgeText, { color: isDark ? '#bdd2fe' : tokens.primary }]}>RED CORPORATIVA</Text>
+                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: isDark ? (isWeb ? '#FAFAFA' : '#bdd2fe') : tokens.primary }} />
+                    <Text style={[styles.brandHeroBadgeText, { color: isDark ? (isWeb ? '#FAFAFA' : '#bdd2fe') : tokens.primary }]}>RED CORPORATIVA</Text>
                   </View>
                   <Text style={[styles.desktopMainHeading, { color: isDark ? '#ffffff' : '#001136' }]}>
                     EMPRESAS DEL VALLE
                   </Text>
-                  <Text style={[styles.desktopSubHeading, { color: isDark ? '#bdd2fe' : '#4b5f84' }]}>
+                  <Text style={[styles.desktopSubHeading, { color: isDark ? (isWeb ? '#A1A1AA' : '#bdd2fe') : '#4b5f84' }]}>
                     EDV MONITOR • MONITOREO DE PLANTAS ELÉCTRICAS
                   </Text>
                   <Text style={[styles.desktopDesc, { color: colors.onSurfaceVariant }]}>
@@ -271,8 +275,16 @@ export const AuthScreen: React.FC<Props> = ({
                       style={[
                         styles.heroFeatureRow,
                         {
-                          backgroundColor: isDark ? 'rgba(26, 52, 65, 0.72)' : 'rgba(255, 255, 255, 0.88)',
-                          borderColor: isDark ? 'rgba(64, 96, 110, 0.45)' : 'rgba(31, 46, 84, 0.12)',
+                          backgroundColor: isDark
+                            ? isWeb
+                              ? 'rgba(24, 24, 29, 0.90)'
+                              : 'rgba(26, 52, 65, 0.72)'
+                            : 'rgba(255, 255, 255, 0.88)',
+                          borderColor: isDark
+                            ? isWeb
+                              ? 'rgba(255, 255, 255, 0.12)'
+                              : 'rgba(64, 96, 110, 0.45)'
+                            : 'rgba(31, 46, 84, 0.12)',
                         },
                       ]}
                     >
@@ -285,8 +297,16 @@ export const AuthScreen: React.FC<Props> = ({
                       style={[
                         styles.heroFeatureRow,
                         {
-                          backgroundColor: isDark ? 'rgba(26, 52, 65, 0.72)' : 'rgba(255, 255, 255, 0.88)',
-                          borderColor: isDark ? 'rgba(64, 96, 110, 0.45)' : 'rgba(31, 46, 84, 0.12)',
+                          backgroundColor: isDark
+                            ? isWeb
+                              ? 'rgba(24, 24, 29, 0.90)'
+                              : 'rgba(26, 52, 65, 0.72)'
+                            : 'rgba(255, 255, 255, 0.88)',
+                          borderColor: isDark
+                            ? isWeb
+                              ? 'rgba(255, 255, 255, 0.12)'
+                              : 'rgba(64, 96, 110, 0.45)'
+                            : 'rgba(31, 46, 84, 0.12)',
                         },
                       ]}
                     >
@@ -299,8 +319,16 @@ export const AuthScreen: React.FC<Props> = ({
                       style={[
                         styles.heroFeatureRow,
                         {
-                          backgroundColor: isDark ? 'rgba(26, 52, 65, 0.72)' : 'rgba(255, 255, 255, 0.88)',
-                          borderColor: isDark ? 'rgba(64, 96, 110, 0.45)' : 'rgba(31, 46, 84, 0.12)',
+                          backgroundColor: isDark
+                            ? isWeb
+                              ? 'rgba(24, 24, 29, 0.90)'
+                              : 'rgba(26, 52, 65, 0.72)'
+                            : 'rgba(255, 255, 255, 0.88)',
+                          borderColor: isDark
+                            ? isWeb
+                              ? 'rgba(255, 255, 255, 0.12)'
+                              : 'rgba(64, 96, 110, 0.45)'
+                            : 'rgba(31, 46, 84, 0.12)',
                         },
                       ]}
                     >
@@ -319,8 +347,16 @@ export const AuthScreen: React.FC<Props> = ({
                   isDesktop && [
                     styles.desktopCardContainer,
                     {
-                      backgroundColor: isDark ? 'rgba(14, 41, 56, 0.94)' : '#FFFFFF',
-                      borderColor: isDark ? 'rgba(64, 96, 110, 0.45)' : 'rgba(31, 46, 84, 0.12)',
+                      backgroundColor: isDark
+                        ? isWeb
+                          ? 'rgba(17, 17, 20, 0.96)'
+                          : 'rgba(14, 41, 56, 0.94)'
+                        : '#FFFFFF',
+                      borderColor: isDark
+                        ? isWeb
+                          ? 'rgba(255, 255, 255, 0.12)'
+                          : 'rgba(64, 96, 110, 0.45)'
+                        : 'rgba(31, 46, 84, 0.12)',
                     },
                   ],
                 ]}
@@ -339,14 +375,22 @@ export const AuthScreen: React.FC<Props> = ({
                     paddingHorizontal: 12,
                     paddingVertical: 6,
                     borderRadius: 16,
-                    backgroundColor: isDark ? 'rgba(189, 210, 254, 0.12)' : 'rgba(0, 17, 54, 0.08)',
+                    backgroundColor: isDark
+                      ? isWeb
+                        ? 'rgba(255, 255, 255, 0.10)'
+                        : 'rgba(189, 210, 254, 0.12)'
+                      : 'rgba(0, 17, 54, 0.08)',
                     borderWidth: 0.8,
-                    borderColor: isDark ? 'rgba(189, 210, 254, 0.3)' : 'rgba(0, 17, 54, 0.2)',
+                    borderColor: isDark
+                      ? isWeb
+                        ? 'rgba(255, 255, 255, 0.22)'
+                        : 'rgba(189, 210, 254, 0.3)'
+                      : 'rgba(0, 17, 54, 0.2)',
                   }}
                   activeOpacity={0.7}
                 >
-                  <MaterialIcons name="arrow-back" size={16} color={isDark ? '#bdd2fe' : '#001136'} />
-                  <Text style={{ fontFamily: F.bold, color: isDark ? '#bdd2fe' : '#001136', fontSize: 12 }}>
+                  <MaterialIcons name="arrow-back" size={16} color={isDark ? (isWeb ? '#FAFAFA' : '#bdd2fe') : '#001136'} />
+                  <Text style={{ fontFamily: F.bold, color: isDark ? (isWeb ? '#FAFAFA' : '#bdd2fe') : '#001136', fontSize: 12 }}>
                     Volver a Portada
                   </Text>
                 </TouchableOpacity>
@@ -471,13 +515,13 @@ export const AuthScreen: React.FC<Props> = ({
                   activeOpacity={0.85}
                 >
                   {loading ? (
-                    <ActivityIndicator color={isDark ? '#001136' : '#FFFFFF'} />
+                    <ActivityIndicator color={isDark ? (isWeb ? '#09090B' : '#001136') : '#FFFFFF'} />
                   ) : (
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text style={[styles.btnText, { color: isDark ? '#001136' : '#FFFFFF', fontFamily: F.extrabold }]}>
+                      <Text style={[styles.btnText, { color: isDark ? (isWeb ? '#09090B' : '#001136') : '#FFFFFF', fontFamily: F.extrabold }]}>
                         ACCEDER A LA PLATAFORMA
                       </Text>
-                      <MaterialIcons name="arrow-forward" size={18} color={isDark ? '#001136' : '#FFFFFF'} />
+                      <MaterialIcons name="arrow-forward" size={18} color={isDark ? (isWeb ? '#09090B' : '#001136') : '#FFFFFF'} />
                     </View>
                   )}
                 </TouchableOpacity>

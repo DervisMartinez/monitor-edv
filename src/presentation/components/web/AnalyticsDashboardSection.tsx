@@ -32,6 +32,8 @@ import {
 } from '../../../domain/entities/Generator';
 import { printStandaloneHtml, resolveAssetAsDataUri } from '../../utils/webPrint';
 import { generateAnalyticsReportHTML } from './analyticsPrintTemplate';
+import { getWebGridStyle, tableColStyle } from '../../utils/webLayout';
+import { ResponsiveTableScroll } from './ResponsiveTableScroll';
 
 const EDV_LOGO_ASSET = require('../../../../assets/images/EMPRESASDELVALLE-AZUL.png');
 const ANALYTICS_PRINT_IFRAME_ID = 'edv-analytics-print-iframe';
@@ -175,8 +177,8 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
     };
   }, []);
 
-  const cardBg = isDark ? '#001136' : '#FFFFFF';
-  const subSurfaceBg = isDark ? '#0a2558' : '#F4F6FA';
+  const cardBg = isDark ? '#111114' : '#FFFFFF';
+  const subSurfaceBg = isDark ? '#18181D' : '#F4F6FA';
   const borderCol = isDark ? 'rgba(255,255,255,0.10)' : 'rgba(15,23,42,0.09)';
   const textPrimary = colors.onSurface;
   const textSecondary = colors.onSurfaceVariant;
@@ -369,8 +371,8 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
             style={[styles.actionPillBtn, { backgroundColor: accentPrimary }]}
             activeOpacity={0.85}
           >
-            <MaterialIcons name="download" size={16} color={isDark ? '#001136' : '#FFFFFF'} />
-            <Text style={{ fontFamily: F.bold, fontSize: 12, color: isDark ? '#001136' : '#FFFFFF' }}>
+            <MaterialIcons name="download" size={16} color={isDark ? '#09090B' : '#FFFFFF'} />
+            <Text style={{ fontFamily: F.bold, fontSize: 12, color: isDark ? '#09090B' : '#FFFFFF' }}>
               Exportar CSV
             </Text>
           </TouchableOpacity>
@@ -416,7 +418,7 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
                       style={{
                         fontFamily: active ? F.bold : F.medium,
                         fontSize: 12,
-                        color: active ? (isDark ? '#001136' : '#FFFFFF') : textPrimary,
+                        color: active ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary,
                       }}
                     >
                       {opt.label}
@@ -487,8 +489,8 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
       </View>
 
       {/* SECTION 1: INTEGRAL KPI STRIP (6 CARDS WITH AVERAGES ACROSS ALL SYSTEM DATA) */}
-      <View style={styles.kpiGrid}>
-        <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: '#F59E0B', width: isMobile ? '100%' : isTablet ? '48%' : '32%' }]}>
+      <View style={getWebGridStyle(isMobile ? 1 : isTablet ? 2 : 3, 14)}>
+        <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: '#F59E0B', width: '100%' }]}>
           <View style={styles.kpiCardTop}>
             <Text style={[styles.kpiTitle, { color: textSecondary }]}>DURACIÓN PROMEDIO / CORTE</Text>
             <MaterialCommunityIcons name="clock-alert-outline" size={20} color="#F59E0B" />
@@ -501,7 +503,7 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
           </Text>
         </View>
 
-        <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: '#EF4444', width: isMobile ? '100%' : isTablet ? '48%' : '32%' }]}>
+        <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: '#EF4444', width: '100%' }]}>
           <View style={styles.kpiCardTop}>
             <Text style={[styles.kpiTitle, { color: textSecondary }]}>CORTES Y FRECUENCIA SEMANAL</Text>
             <MaterialCommunityIcons name="flash-off" size={20} color="#EF4444" />
@@ -514,7 +516,7 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
           </Text>
         </View>
 
-        <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: '#3B82F6', width: isMobile ? '100%' : isTablet ? '48%' : '32%' }]}>
+        <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: '#3B82F6', width: '100%' }]}>
           <View style={styles.kpiCardTop}>
             <Text style={[styles.kpiTitle, { color: textSecondary }]}>PROMEDIO HORÓMETRO / PLANTA</Text>
             <MaterialIcons name="speed" size={20} color="#3B82F6" />
@@ -527,7 +529,7 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
           </Text>
         </View>
 
-        <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: '#10B981', width: isMobile ? '100%' : isTablet ? '48%' : '32%' }]}>
+        <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: '#10B981', width: '100%' }]}>
           <View style={styles.kpiCardTop}>
             <Text style={[styles.kpiTitle, { color: textSecondary }]}>USO PROMEDIO DIARIO DE FLOTA</Text>
             <MaterialIcons name="trending-up" size={20} color="#10B981" />
@@ -540,7 +542,7 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
           </Text>
         </View>
 
-        <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: accentPrimary, width: isMobile ? '100%' : isTablet ? '48%' : '32%' }]}>
+        <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: accentPrimary, width: '100%' }]}>
           <View style={styles.kpiCardTop}>
             <Text style={[styles.kpiTitle, { color: textSecondary }]}>PROMEDIO HORAS / REGISTRO</Text>
             <MaterialIcons name="assignment" size={20} color={accentPrimary} />
@@ -553,7 +555,7 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
           </Text>
         </View>
 
-        <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: '#8B5CF6', width: isMobile ? '100%' : isTablet ? '48%' : '32%' }]}>
+        <View style={[styles.kpiCard, { backgroundColor: cardBg, borderColor: borderCol, borderLeftColor: '#8B5CF6', width: '100%' }]}>
           <View style={styles.kpiCardTop}>
             <Text style={[styles.kpiTitle, { color: textSecondary }]}>SALUD DE MANTENIMIENTO PROM.</Text>
             <MaterialIcons name="build" size={20} color="#8B5CF6" />
@@ -713,18 +715,18 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
             </View>
 
             {/* Structured Summary Table */}
-            <ScrollView horizontal showsHorizontalScrollIndicator>
-              <View style={{ minWidth: 880, borderWidth: 1, borderColor: borderCol, borderRadius: 12, overflow: 'hidden' }}>
-                <View style={[styles.tableHeaderRow, { backgroundColor: subSurfaceBg, borderBottomColor: borderCol }]}>
-                  <Text style={[styles.thCell, { flex: 1.6, color: textSecondary }]}>EMPRESA</Text>
-                  <Text style={[styles.thCell, { flex: 0.8, color: textSecondary, textAlign: 'right' }]}>PLANTAS</Text>
-                  <Text style={[styles.thCell, { flex: 0.9, color: textSecondary, textAlign: 'right' }]}>CORTES</Text>
-                  <Text style={[styles.thCell, { flex: 1, color: textSecondary, textAlign: 'right' }]}>PROM / PLANTA</Text>
-                  <Text style={[styles.thCell, { flex: 1.1, color: textSecondary, textAlign: 'right' }]}>TIEMPO TOTAL</Text>
-                  <Text style={[styles.thCell, { flex: 1.1, color: textSecondary, textAlign: 'right' }]}>DUR. PROMEDIO</Text>
-                  <Text style={[styles.thCell, { flex: 1, color: textSecondary, textAlign: 'right' }]}>VS PROM. RED</Text>
-                  <Text style={[styles.thCell, { flex: 0.8, color: textSecondary, textAlign: 'right' }]}>ATS %</Text>
-                  <Text style={[styles.thCell, { flex: 1.4, color: textSecondary, paddingLeft: 12 }]}>FRANJA PICO</Text>
+            <ResponsiveTableScroll>
+              <View style={{ width: '100%', minWidth: 880, borderWidth: 1, borderColor: borderCol, borderRadius: 12, overflow: 'hidden' }}>
+                <View style={[styles.tableHeaderRow, { backgroundColor: subSurfaceBg, borderBottomColor: borderCol, gap: 10 }]}>
+                  <Text style={[styles.thCell, tableColStyle(1.6), { color: textSecondary }]}>EMPRESA</Text>
+                  <Text style={[styles.thCell, tableColStyle(0.8), { color: textSecondary, textAlign: 'right' }]}>PLANTAS</Text>
+                  <Text style={[styles.thCell, tableColStyle(0.9), { color: textSecondary, textAlign: 'right' }]}>CORTES</Text>
+                  <Text style={[styles.thCell, tableColStyle(1), { color: textSecondary, textAlign: 'right' }]}>PROM / PLANTA</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.1), { color: textSecondary, textAlign: 'right' }]}>TIEMPO TOTAL</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.1), { color: textSecondary, textAlign: 'right' }]}>DUR. PROMEDIO</Text>
+                  <Text style={[styles.thCell, tableColStyle(1), { color: textSecondary, textAlign: 'right' }]}>VS PROM. RED</Text>
+                  <Text style={[styles.thCell, tableColStyle(0.8), { color: textSecondary, textAlign: 'right' }]}>ATS %</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.4), { color: textSecondary }]}>FRANJA PICO</Text>
                 </View>
 
                 {sortedCompanies.map((c, idx) => {
@@ -737,41 +739,42 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
                         {
                           borderBottomColor: borderCol,
                           borderBottomWidth: idx === sortedCompanies.length - 1 ? 0 : 1,
+                          gap: 10,
                         },
                       ]}
                     >
-                      <Text style={[styles.tdCell, { flex: 1.6, fontFamily: F.bold, color: textPrimary }]}>
+                      <Text style={[styles.tdCell, tableColStyle(1.6), { fontFamily: F.bold, color: textPrimary }]} numberOfLines={1}>
                         {c.companyName}
                       </Text>
-                      <Text style={[styles.tdCell, styles.tabularText, { flex: 0.8, textAlign: 'right', color: textPrimary }]}>
+                      <Text style={[styles.tdCell, styles.tabularText, tableColStyle(0.8), { textAlign: 'right', color: textPrimary }]}>
                         {c.plantCount}
                       </Text>
-                      <Text style={[styles.tdCell, styles.tabularText, { flex: 0.9, textAlign: 'right', fontFamily: F.bold, color: textPrimary }]}>
+                      <Text style={[styles.tdCell, styles.tabularText, tableColStyle(0.9), { textAlign: 'right', fontFamily: F.bold, color: textPrimary }]}>
                         {c.outageCount}
                       </Text>
-                      <Text style={[styles.tdCell, styles.tabularText, { flex: 1, textAlign: 'right', color: textPrimary }]}>
+                      <Text style={[styles.tdCell, styles.tabularText, tableColStyle(1), { textAlign: 'right', color: textPrimary }]}>
                         {c.avgOutagesPerPlant.toFixed(2)}
                       </Text>
-                      <Text style={[styles.tdCell, styles.tabularText, { flex: 1.1, textAlign: 'right', color: textPrimary }]}>
+                      <Text style={[styles.tdCell, styles.tabularText, tableColStyle(1.1), { textAlign: 'right', color: textPrimary }]}>
                         {formatHoursMinutes(c.totalOutageMinutes)}
                       </Text>
-                      <Text style={[styles.tdCell, styles.tabularText, { flex: 1.1, textAlign: 'right', fontFamily: F.bold, color: textPrimary }]}>
+                      <Text style={[styles.tdCell, styles.tabularText, tableColStyle(1.1), { textAlign: 'right', fontFamily: F.bold, color: textPrimary }]}>
                         {formatMinutesDuration(c.avgOutageMinutes)}
                       </Text>
-                      <Text style={[styles.tdCell, styles.tabularText, { flex: 1, textAlign: 'right', fontFamily: F.bold, color: deltaStyle.color }]}>
+                      <Text style={[styles.tdCell, styles.tabularText, tableColStyle(1), { textAlign: 'right', fontFamily: F.bold, color: deltaStyle.color }]}>
                         {formatSignedPct(c.vsNetworkAvgDurationPct)}
                       </Text>
-                      <Text style={[styles.tdCell, styles.tabularText, { flex: 0.8, textAlign: 'right', color: '#10B981', fontFamily: F.semibold }]}>
+                      <Text style={[styles.tdCell, styles.tabularText, tableColStyle(0.8), { textAlign: 'right', color: '#10B981', fontFamily: F.semibold }]}>
                         {c.outageCount > 0 ? `${c.atsRatePct.toFixed(0)}%` : '—'}
                       </Text>
-                      <Text style={[styles.tdCell, { flex: 1.4, paddingLeft: 12, color: textSecondary, fontSize: 11.5 }]}>
+                      <Text style={[styles.tdCell, tableColStyle(1.4), { color: textSecondary, fontSize: 11.5 }]} numberOfLines={1}>
                         {c.peakTimeSlot}
                       </Text>
                     </View>
                   );
                 })}
               </View>
-            </ScrollView>
+            </ResponsiveTableScroll>
           </View>
         )}
       </View>
@@ -810,7 +813,7 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
                     style={{
                       fontFamily: active ? F.bold : F.medium,
                       fontSize: 11,
-                      color: active ? (isDark ? '#001136' : '#FFFFFF') : textPrimary,
+                      color: active ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary,
                     }}
                   >
                     {opt.label}
@@ -887,7 +890,7 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
                     <View style={{ flexDirection: isMobile ? 'column' : 'row', justifyContent: 'space-between', alignItems: isMobile ? 'flex-start' : 'center', gap: 8, marginBottom: 8 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                         <View style={[styles.rankCircle, { backgroundColor: index === 0 ? accentPrimary : cardBg, borderColor: borderCol }]}>
-                          <Text style={[styles.tabularText, { fontFamily: F.extrabold, fontSize: 11, color: index === 0 ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }]}>
+                          <Text style={[styles.tabularText, { fontFamily: F.extrabold, fontSize: 11, color: index === 0 ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }]}>
                             #{index + 1}
                           </Text>
                         </View>
@@ -968,19 +971,19 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
             </View>
 
             {/* Full Plant Comparison Table */}
-            <ScrollView horizontal showsHorizontalScrollIndicator>
-              <View style={{ minWidth: 940, borderWidth: 1, borderColor: borderCol, borderRadius: 12, overflow: 'hidden' }}>
-                <View style={[styles.tableHeaderRow, { backgroundColor: subSurfaceBg, borderBottomColor: borderCol }]}>
-                  <Text style={[styles.thCell, { flex: 0.45, color: textSecondary }]}>#</Text>
-                  <Text style={[styles.thCell, { flex: 1.7, color: textSecondary }]}>PLANTA / EMPRESA</Text>
-                  <Text style={[styles.thCell, { flex: 1, color: textSecondary, textAlign: 'right' }]}>HORÓMETRO</Text>
-                  <Text style={[styles.thCell, { flex: 0.85, color: textSecondary, textAlign: 'right' }]}>% FLOTA</Text>
-                  <Text style={[styles.thCell, { flex: 1, color: textSecondary, textAlign: 'right' }]}>VS PROM.</Text>
-                  <Text style={[styles.thCell, { flex: 1, color: textSecondary, textAlign: 'right' }]}>USO PERÍODO</Text>
-                  <Text style={[styles.thCell, { flex: 0.9, color: textSecondary, textAlign: 'right' }]}>PROM / DÍA</Text>
-                  <Text style={[styles.thCell, { flex: 1.1, color: textSecondary, textAlign: 'right' }]}>CORTES (PROM.)</Text>
-                  <Text style={[styles.thCell, { flex: 0.9, color: textSecondary, textAlign: 'right' }]}>SERVICIOS</Text>
-                  <Text style={[styles.thCell, { flex: 0.95, color: textSecondary, textAlign: 'right' }]}>VIDA ÚTIL</Text>
+            <ResponsiveTableScroll>
+              <View style={{ width: '100%', minWidth: 940, borderWidth: 1, borderColor: borderCol, borderRadius: 12, overflow: 'hidden' }}>
+                <View style={[styles.tableHeaderRow, { backgroundColor: subSurfaceBg, borderBottomColor: borderCol, gap: 10 }]}>
+                  <Text style={[styles.thCell, tableColStyle(0.45), { color: textSecondary }]}>#</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.7), { color: textSecondary }]}>PLANTA / EMPRESA</Text>
+                  <Text style={[styles.thCell, tableColStyle(1), { color: textSecondary, textAlign: 'right' }]}>HORÓMETRO</Text>
+                  <Text style={[styles.thCell, tableColStyle(0.85), { color: textSecondary, textAlign: 'right' }]}>% FLOTA</Text>
+                  <Text style={[styles.thCell, tableColStyle(1), { color: textSecondary, textAlign: 'right' }]}>VS PROM.</Text>
+                  <Text style={[styles.thCell, tableColStyle(1), { color: textSecondary, textAlign: 'right' }]}>USO PERÍODO</Text>
+                  <Text style={[styles.thCell, tableColStyle(0.9), { color: textSecondary, textAlign: 'right' }]}>PROM / DÍA</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.1), { color: textSecondary, textAlign: 'right' }]}>CORTES (PROM.)</Text>
+                  <Text style={[styles.thCell, tableColStyle(0.9), { color: textSecondary, textAlign: 'right' }]}>SERVICIOS</Text>
+                  <Text style={[styles.thCell, tableColStyle(0.95), { color: textSecondary, textAlign: 'right' }]}>VIDA ÚTIL</Text>
                 </View>
 
                 {analytics.plantUsage.map((p, idx) => (
@@ -991,28 +994,29 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
                       {
                         borderBottomColor: borderCol,
                         borderBottomWidth: idx === analytics.plantUsage.length - 1 ? 0 : 1,
+                        gap: 10,
                       },
                     ]}
                   >
-                    <Text style={[styles.tdCell, styles.tabularText, { flex: 0.45, fontFamily: F.bold, color: textSecondary }]}>
+                    <Text style={[styles.tdCell, styles.tabularText, tableColStyle(0.45), { fontFamily: F.bold, color: textSecondary }]}>
                       {p.usageRank}
                     </Text>
-                    <View style={{ flex: 1.7 }}>
-                      <Text style={{ fontFamily: F.bold, fontSize: 12.5, color: textPrimary }}>{p.name}</Text>
-                      <Text style={{ fontFamily: F.regular, fontSize: 11, color: textSecondary }}>{p.companyName} · {p.capacityKva} kVA</Text>
+                    <View style={tableColStyle(1.7)}>
+                      <Text style={{ fontFamily: F.bold, fontSize: 12.5, color: textPrimary }} numberOfLines={1}>{p.name}</Text>
+                      <Text style={{ fontFamily: F.regular, fontSize: 11, color: textSecondary }} numberOfLines={1}>{p.companyName} · {p.capacityKva} kVA</Text>
                     </View>
-                    <Text style={[styles.tdCell, styles.tabularText, { flex: 1, textAlign: 'right', fontFamily: F.bold, color: textPrimary }]}>
+                    <Text style={[styles.tdCell, styles.tabularText, tableColStyle(1), { textAlign: 'right', fontFamily: F.bold, color: textPrimary }]} numberOfLines={1}>
                       {p.currentHours.toFixed(1)} h
                     </Text>
-                    <Text style={[styles.tdCell, styles.tabularText, { flex: 0.85, textAlign: 'right', color: textPrimary }]}>
+                    <Text style={[styles.tdCell, styles.tabularText, tableColStyle(0.85), { textAlign: 'right', color: textPrimary }]} numberOfLines={1}>
                       {p.shareOfFleetHoursPct.toFixed(1)}%
                     </Text>
                     <Text
                       style={[
                         styles.tdCell,
                         styles.tabularText,
+                        tableColStyle(1),
                         {
-                          flex: 1,
                           textAlign: 'right',
                           fontFamily: F.bold,
                           color:
@@ -1023,39 +1027,41 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
                               : '#059669',
                         },
                       ]}
+                      numberOfLines={1}
                     >
                       {formatSignedPct(p.vsFleetAvgHorometerPct)}
                     </Text>
-                    <Text style={[styles.tdCell, styles.tabularText, { flex: 1, textAlign: 'right', color: textPrimary }]}>
+                    <Text style={[styles.tdCell, styles.tabularText, tableColStyle(1), { textAlign: 'right', color: textPrimary }]} numberOfLines={1}>
                       {p.periodLoggedHours.toFixed(1)} h ({p.logsCount})
                     </Text>
-                    <Text style={[styles.tdCell, styles.tabularText, { flex: 0.9, textAlign: 'right', color: textPrimary }]}>
+                    <Text style={[styles.tdCell, styles.tabularText, tableColStyle(0.9), { textAlign: 'right', color: textPrimary }]} numberOfLines={1}>
                       {p.avgHoursPerDay.toFixed(2)} h/d
                     </Text>
-                    <Text style={[styles.tdCell, styles.tabularText, { flex: 1.1, textAlign: 'right', color: textPrimary }]}>
+                    <Text style={[styles.tdCell, styles.tabularText, tableColStyle(1.1), { textAlign: 'right', color: textPrimary }]} numberOfLines={1}>
                       {p.outagesCount} ({formatMinutesDuration(p.avgOutageMinutes)})
                     </Text>
-                    <Text style={[styles.tdCell, styles.tabularText, { flex: 0.9, textAlign: 'right', color: textPrimary }]}>
+                    <Text style={[styles.tdCell, styles.tabularText, tableColStyle(0.9), { textAlign: 'right', color: textPrimary }]} numberOfLines={1}>
                       {p.servicesCount}
                     </Text>
                     <Text
                       style={[
                         styles.tdCell,
                         styles.tabularText,
+                        tableColStyle(0.95),
                         {
-                          flex: 0.95,
                           textAlign: 'right',
                           fontFamily: F.bold,
                           color: p.serviceStatus === 'critical' ? '#EF4444' : p.serviceStatus === 'warning' ? '#F59E0B' : '#10B981',
                         },
                       ]}
+                      numberOfLines={1}
                     >
                       {p.healthRemainingPct}%
                     </Text>
                   </View>
                 ))}
               </View>
-            </ScrollView>
+            </ResponsiveTableScroll>
 
             {/* Direct 1-to-1 Plant A vs Plant B Comparator */}
             <DirectPlantComparatorCard
@@ -1118,8 +1124,8 @@ export const AnalyticsDashboardSection: React.FC<AnalyticsDashboardSectionProps>
                 </View>
               </View>
 
-              <ScrollView horizontal showsHorizontalScrollIndicator>
-                <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12, minHeight: 165, paddingTop: 18, paddingBottom: 4, paddingHorizontal: 4 }}>
+              <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ flexGrow: 1 }}>
+                <View style={{ minWidth: '100%', flexDirection: 'row', alignItems: 'flex-end', justifyContent: analytics.timeline.length <= 12 ? 'space-evenly' : 'flex-start', gap: 12, minHeight: 165, paddingTop: 18, paddingBottom: 4, paddingHorizontal: 4 }}>
                   {analytics.timeline.map((b) => {
                     const hrsHeight = b.horometerLoggedHours > 0 ? Math.max(8, (b.horometerLoggedHours / maxTimelineHours) * 110) : 3;
                     const outHeight = b.outagesCount > 0 ? Math.max(8, (b.outagesCount / maxTimelineOutageCount) * 110) : 3;

@@ -34,6 +34,9 @@ import { ImageUploader } from './ImageUploader';
 import { resolveMediaUri } from '../../../services/localMediaService';
 import { printStandaloneHtml, resolveAssetAsDataUri } from '../../utils/webPrint';
 import { generateInverterBatteryReportHTML } from './inverterPrintTemplate';
+import { getResponsiveColumns, getWebGridStyle, tableColStyle } from '../../utils/webLayout';
+import { SafeMediaImage } from './SafeMediaImage';
+import { ResponsiveTableScroll } from './ResponsiveTableScroll';
 
 const EDV_LOGO_ASSET = require('../../../../assets/images/EMPRESASDELVALLE-AZUL.png');
 const INVERTER_PRINT_IFRAME_ID = 'edv-inverter-battery-print-iframe';
@@ -193,8 +196,8 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
   const [invNotes, setInvNotes] = useState<string>('');
 
   // Theme tokens matching AdminDashboard & VehiclesSection
-  const cardBg = isDark ? '#001136' : '#FFFFFF';
-  const subSurfaceBg = isDark ? '#0a2558' : '#F4F6FA';
+  const cardBg = isDark ? '#111114' : '#FFFFFF';
+  const subSurfaceBg = isDark ? '#18181D' : '#F4F6FA';
   const borderCol = isDark ? 'rgba(255,255,255,0.10)' : 'rgba(15,23,42,0.09)';
   const textPrimary = colors.onSurface;
   const textSecondary = colors.onSurfaceVariant;
@@ -852,16 +855,16 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
       {/* HEADER & PRIMARY ACTIONS */}
       <View
         style={{
-          flexDirection: isMobile ? 'column' : 'row',
+          flexDirection: isMobile || isTablet ? 'column' : 'row',
           justifyContent: 'space-between',
-          alignItems: isMobile ? 'flex-start' : 'center',
+          alignItems: isMobile || isTablet ? 'flex-start' : 'center',
           gap: 12,
         }}
       >
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: isMobile || isTablet ? undefined : 1, minWidth: 0 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <MaterialIcons name="battery-charging-full" size={24} color={accentPrimary} />
-            <Text style={{ fontFamily: F.extrabold, color: textPrimary, fontSize: isMobile ? 20 : 24 }}>
+            <MaterialIcons name="battery-charging-full" size={24} color={accentPrimary} style={{ flexShrink: 0 }} />
+            <Text style={{ fontFamily: F.extrabold, color: textPrimary, fontSize: isMobile ? 20 : 24, flexShrink: 1 }}>
               Inversores Must & Baterías LP1600 LiFePO4
             </Text>
           </View>
@@ -870,7 +873,7 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
           </Text>
         </View>
 
-        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <TouchableOpacity
             onPress={() => handleOpenReportModal()}
             style={[styles.primaryActionBtn, { backgroundColor: '#10B981' }]}
@@ -887,8 +890,8 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
             style={[styles.primaryActionBtn, { backgroundColor: accentPrimary }]}
             activeOpacity={0.85}
           >
-            <MaterialIcons name="add" size={18} color={isDark ? '#001136' : '#FFFFFF'} />
-            <Text style={{ fontFamily: F.bold, fontSize: 12.5, color: isDark ? '#001136' : '#FFFFFF' }}>
+            <MaterialIcons name="add" size={18} color={isDark ? '#09090B' : '#FFFFFF'} />
+            <Text style={{ fontFamily: F.bold, fontSize: 12.5, color: isDark ? '#09090B' : '#FFFFFF' }}>
               Registrar Inversor Must
             </Text>
           </TouchableOpacity>
@@ -915,12 +918,12 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
         </View>
       </View>
 
-      {/* KPI STRIP (4 CARDS) */}
-      <View style={styles.kpiGrid}>
+      {/* KPI STRIP (4 CARDS - FLUSH GRID) */}
+      <View style={getWebGridStyle(isMobile ? 1 : isTablet ? 2 : 4, 12)}>
         <View
           style={[
             styles.kpiCard,
-            { backgroundColor: cardBg, borderColor: borderCol, width: isMobile ? '100%' : isTablet ? '48%' : '23.8%' },
+            { backgroundColor: cardBg, borderColor: borderCol, width: '100%' },
           ]}
         >
           <View style={styles.kpiTopRow}>
@@ -940,7 +943,7 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
         <View
           style={[
             styles.kpiCard,
-            { backgroundColor: cardBg, borderColor: borderCol, width: isMobile ? '100%' : isTablet ? '48%' : '23.8%' },
+            { backgroundColor: cardBg, borderColor: borderCol, width: '100%' },
           ]}
         >
           <View style={styles.kpiTopRow}>
@@ -968,7 +971,7 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
         <View
           style={[
             styles.kpiCard,
-            { backgroundColor: cardBg, borderColor: borderCol, width: isMobile ? '100%' : isTablet ? '48%' : '23.8%' },
+            { backgroundColor: cardBg, borderColor: borderCol, width: '100%' },
           ]}
         >
           <View style={styles.kpiTopRow}>
@@ -988,7 +991,7 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
         <View
           style={[
             styles.kpiCard,
-            { backgroundColor: cardBg, borderColor: stats.lowOrAlertCount > 0 ? '#EF4444' : borderCol, width: isMobile ? '100%' : isTablet ? '48%' : '23.8%' },
+            { backgroundColor: cardBg, borderColor: stats.lowOrAlertCount > 0 ? '#EF4444' : borderCol, width: '100%' },
           ]}
         >
           <View style={styles.kpiTopRow}>
@@ -1027,52 +1030,60 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
       <View style={[styles.panelCard, { backgroundColor: cardBg, borderColor: borderCol, padding: 16, gap: 14 }]}>
         <View
           style={{
-            flexDirection: isMobile ? 'column' : 'row',
+            flexDirection: isMobile || isTablet ? 'column' : 'row',
             justifyContent: 'space-between',
-            alignItems: isMobile ? 'stretch' : 'center',
+            alignItems: isMobile || isTablet ? 'stretch' : 'center',
             gap: 12,
           }}
         >
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View style={{ flexDirection: 'row', backgroundColor: subSurfaceBg, borderRadius: 10, padding: 4, gap: 4 }}>
-              {[
-                { id: 'overview' as const, label: `Inversores Must (${inverters.length})`, icon: 'battery-charging-full' },
-                { id: 'reports' as const, label: `Bitácora de Reportes (${batteryReports.length})`, icon: 'assignment' },
-                { id: 'trends' as const, label: 'Tendencia Diaria', icon: 'trending-up' },
-              ].map((tab) => {
-                const active = activeSubTab === tab.id;
-                return (
-                  <TouchableOpacity
-                    key={tab.id}
-                    onPress={() => setActiveSubTab(tab.id)}
-                    style={[styles.subTabBtn, active && { backgroundColor: accentPrimary }]}
-                    activeOpacity={0.85}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', backgroundColor: subSurfaceBg, borderRadius: 10, padding: 4, gap: 4 }}>
+            {[
+              { id: 'overview' as const, label: `Inversores Must (${inverters.length})`, icon: 'battery-charging-full' },
+              { id: 'reports' as const, label: `Bitácora de Reportes (${batteryReports.length})`, icon: 'assignment' },
+              { id: 'trends' as const, label: 'Tendencia Diaria', icon: 'trending-up' },
+            ].map((tab) => {
+              const active = activeSubTab === tab.id;
+              return (
+                <TouchableOpacity
+                  key={tab.id}
+                  onPress={() => setActiveSubTab(tab.id)}
+                  style={[styles.subTabBtn, active && { backgroundColor: accentPrimary }]}
+                  activeOpacity={0.85}
+                >
+                  <MaterialIcons
+                    name={tab.icon as any}
+                    size={15}
+                    color={active ? (isDark ? '#09090B' : '#FFFFFF') : textSecondary}
+                  />
+                  <Text
+                    style={{
+                      fontFamily: active ? F.bold : F.medium,
+                      fontSize: 12,
+                      color: active ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary,
+                    }}
                   >
-                    <MaterialIcons
-                      name={tab.icon as any}
-                      size={15}
-                      color={active ? (isDark ? '#001136' : '#FFFFFF') : textSecondary}
-                    />
-                    <Text
-                      style={{
-                        fontFamily: active ? F.bold : F.medium,
-                        fontSize: 12,
-                        color: active ? (isDark ? '#001136' : '#FFFFFF') : textPrimary,
-                      }}
-                    >
-                      {tab.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </ScrollView>
+                    {tab.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
-          <View style={[styles.searchBox, { backgroundColor: subSurfaceBg, borderColor: borderCol }]}>
+          <View
+            style={[
+              styles.searchBox,
+              {
+                backgroundColor: subSurfaceBg,
+                borderColor: borderCol,
+                minWidth: isMobile ? 0 : 260,
+                width: isMobile || isTablet ? '100%' : 320,
+              },
+            ]}
+          >
             <MaterialIcons name="search" size={18} color={textSecondary} />
             <TextInput
-              style={{ flex: 1, fontFamily: F.medium, fontSize: 13, color: textPrimary }}
-              placeholder="Buscar inversor, sede, operador o nota..."
+              style={{ flex: 1, minWidth: 0, fontFamily: F.medium, fontSize: 13, color: textPrimary }}
+              placeholder="Buscar inversor, sede u operador..."
               placeholderTextColor={textSecondary}
               value={searchQuery}
               onChangeText={setSearchQuery}
@@ -1085,53 +1096,54 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
           </View>
         </View>
 
-        {/* Company & Compliance Filters */}
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-          <Text style={{ fontFamily: F.bold, fontSize: 11, color: textSecondary }}>EMPRESA:</Text>
-          <TouchableOpacity
-            onPress={() => setFilterCompany('all')}
-            style={[
-              styles.filterChip,
-              { backgroundColor: filterCompany === 'all' ? '#059669' : subSurfaceBg, borderColor: borderCol },
-            ]}
-          >
-            <Text
-              style={{
-                fontFamily: filterCompany === 'all' ? F.bold : F.medium,
-                fontSize: 11.5,
-                color: filterCompany === 'all' ? '#FFFFFF' : textPrimary,
-              }}
+        {/* Company & Compliance Filters (Cleanly separated rows, zero orphan dividers) */}
+        <View style={{ gap: 10 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+            <Text style={{ fontFamily: F.bold, fontSize: 11, color: textSecondary }}>EMPRESA:</Text>
+            <TouchableOpacity
+              onPress={() => setFilterCompany('all')}
+              style={[
+                styles.filterChip,
+                { backgroundColor: filterCompany === 'all' ? '#059669' : subSurfaceBg, borderColor: borderCol },
+              ]}
             >
-              Todas ({inverters.length})
-            </Text>
-          </TouchableOpacity>
-          {companies.map((c) => {
-            const active = filterCompany === c.id;
-            return (
-              <TouchableOpacity
-                key={c.id}
-                onPress={() => setFilterCompany(c.id)}
-                style={[
-                  styles.filterChip,
-                  { backgroundColor: active ? '#059669' : subSurfaceBg, borderColor: borderCol },
-                ]}
+              <Text
+                style={{
+                  fontFamily: filterCompany === 'all' ? F.bold : F.medium,
+                  fontSize: 11.5,
+                  color: filterCompany === 'all' ? '#FFFFFF' : textPrimary,
+                }}
               >
-                <Text
-                  style={{
-                    fontFamily: active ? F.bold : F.medium,
-                    fontSize: 11.5,
-                    color: active ? '#FFFFFF' : textPrimary,
-                  }}
+                Todas ({inverters.length})
+              </Text>
+            </TouchableOpacity>
+            {companies.map((c) => {
+              const active = filterCompany === c.id;
+              return (
+                <TouchableOpacity
+                  key={c.id}
+                  onPress={() => setFilterCompany(c.id)}
+                  style={[
+                    styles.filterChip,
+                    { backgroundColor: active ? '#059669' : subSurfaceBg, borderColor: borderCol },
+                  ]}
                 >
-                  {c.name}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+                  <Text
+                    style={{
+                      fontFamily: active ? F.bold : F.medium,
+                      fontSize: 11.5,
+                      color: active ? '#FFFFFF' : textPrimary,
+                    }}
+                  >
+                    {c.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
           {activeSubTab === 'overview' && (
-            <>
-              <View style={{ width: 1, height: 18, backgroundColor: borderCol, marginHorizontal: 6 }} />
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', paddingTop: 8, borderTopWidth: 1, borderTopColor: borderCol }}>
               <Text style={{ fontFamily: F.bold, fontSize: 11, color: textSecondary }}>REPORTE DIARIO:</Text>
               {[
                 { id: 'all' as const, label: 'Todos' },
@@ -1153,7 +1165,7 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                       style={{
                         fontFamily: active ? F.bold : F.medium,
                         fontSize: 11.5,
-                        color: active ? (isDark ? '#001136' : '#FFFFFF') : textPrimary,
+                        color: active ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary,
                       }}
                     >
                       {opt.label}
@@ -1161,7 +1173,7 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                   </TouchableOpacity>
                 );
               })}
-            </>
+            </View>
           )}
         </View>
       </View>
@@ -1188,8 +1200,8 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                   style={[styles.primaryActionBtn, { backgroundColor: accentPrimary, paddingHorizontal: 18, paddingVertical: 11 }]}
                   activeOpacity={0.85}
                 >
-                  <MaterialIcons name="add" size={18} color={isDark ? '#001136' : '#FFFFFF'} />
-                  <Text style={{ fontFamily: F.bold, fontSize: 13, color: isDark ? '#001136' : '#FFFFFF' }}>
+                  <MaterialIcons name="add" size={18} color={isDark ? '#09090B' : '#FFFFFF'} />
+                  <Text style={{ fontFamily: F.bold, fontSize: 13, color: isDark ? '#09090B' : '#FFFFFF' }}>
                     Registrar Primer Inversor Must + LP1600
                   </Text>
                 </TouchableOpacity>
@@ -1209,13 +1221,25 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                 }}
                 style={[styles.primaryActionBtn, { backgroundColor: accentPrimary, marginTop: 12 }]}
               >
-                <Text style={{ fontFamily: F.bold, fontSize: 12, color: isDark ? '#001136' : '#FFFFFF' }}>
+                <Text style={{ fontFamily: F.bold, fontSize: 12, color: isDark ? '#09090B' : '#FFFFFF' }}>
                   Restablecer Filtros
                 </Text>
               </TouchableOpacity>
             </View>
           ) : (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
+            <View
+              style={getWebGridStyle(
+                getResponsiveColumns(width, {
+                  mobile: 1,
+                  tablet: 2,
+                  desktop: 2,
+                  tabletBreakpoint: 960,
+                  desktopBreakpoint: 1180,
+                  itemCount: filteredInverters.length,
+                }),
+                16
+              )}
+            >
               {filteredInverters.map((inv) => {
                 const latest = latestReportByInverter.get(inv.id);
                 const socTone = getBatteryHealthTone(
@@ -1234,22 +1258,23 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                       {
                         backgroundColor: cardBg,
                         borderColor: socTone.level === 'critical' ? '#EF4444' : borderCol,
-                        width: isMobile ? '100%' : '48.8%',
+                        width: '100%',
                       },
                     ]}
                   >
                     {/* Card Top Header */}
-                    <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, minWidth: 190 }}>
                         <View style={[styles.invThumb, { backgroundColor: subSurfaceBg, borderColor: borderCol }]}>
-                          {inv.customImageUri ? (
-                            <Image source={{ uri: resolveMediaUri(inv.customImageUri) }} style={{ width: '100%', height: '100%', borderRadius: 10 }} resizeMode="cover" />
-                          ) : (
-                            <MaterialIcons name="battery-charging-full" size={26} color={socTone.color} />
-                          )}
+                          <SafeMediaImage
+                            uri={inv.customImageUri ? resolveMediaUri(inv.customImageUri) : null}
+                            style={{ width: '100%', height: '100%', borderRadius: 10 }}
+                            resizeMode="cover"
+                            fallback={<MaterialIcons name="battery-charging-full" size={26} color={socTone.color} />}
+                          />
                         </View>
-                        <View style={{ flex: 1 }}>
-                          <Text style={{ fontFamily: F.extrabold, fontSize: 15.5, color: textPrimary }} numberOfLines={1}>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={{ fontFamily: F.extrabold, fontSize: 15.5, color: textPrimary }} numberOfLines={2}>
                             {inv.name}
                           </Text>
                           <Text style={{ fontFamily: F.semibold, fontSize: 12, color: textSecondary, marginTop: 2 }} numberOfLines={1}>
@@ -1258,7 +1283,7 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                         </View>
                       </View>
 
-                      <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                      <View style={{ flexDirection: isMobile ? 'row' : 'column', flexWrap: 'wrap', alignItems: isMobile ? 'center' : 'flex-end', gap: 4, flexShrink: 0 }}>
                         <View style={[styles.inlinePill, { backgroundColor: statusMeta.bgColor }]}>
                           <Text style={{ fontFamily: F.bold, fontSize: 9.5, color: statusMeta.color }}>
                             {statusMeta.label}
@@ -1406,11 +1431,14 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                         style={[styles.evidenceStrip, { backgroundColor: subSurfaceBg, borderColor: borderCol }]}
                         activeOpacity={0.85}
                       >
-                        <Image
-                          source={{ uri: resolveMediaUri(latest.evidenceImageUrl) }}
-                          style={{ width: 46, height: 34, borderRadius: 6 }}
-                          resizeMode="cover"
-                        />
+                        <View style={{ width: 46, height: 34, borderRadius: 6, backgroundColor: cardBg, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', flexShrink: 0 }}>
+                          <SafeMediaImage
+                            uri={resolveMediaUri(latest.evidenceImageUrl)}
+                            style={{ width: 46, height: 34, borderRadius: 6 }}
+                            resizeMode="cover"
+                            fallback={<MaterialIcons name="photo-camera" size={18} color={accentPrimary} />}
+                          />
+                        </View>
                         <View style={{ flex: 1 }}>
                           <Text style={{ fontFamily: F.bold, fontSize: 11.5, color: accentPrimary }}>
                             Ver captura de pantalla del inversor / BMS
@@ -1523,7 +1551,7 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                     style={{
                       fontFamily: active ? F.bold : F.medium,
                       fontSize: 11.5,
-                      color: active ? (isDark ? '#001136' : '#FFFFFF') : textPrimary,
+                      color: active ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary,
                     }}
                   >
                     {rng.label}
@@ -1590,7 +1618,7 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                 style={{
                   fontFamily: filterReportMode === 'all' ? F.bold : F.medium,
                   fontSize: 11,
-                  color: filterReportMode === 'all' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary,
+                  color: filterReportMode === 'all' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary,
                 }}
               >
                 Todos
@@ -1633,17 +1661,17 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
               </Text>
             </View>
           ) : (
-            <ScrollView horizontal showsHorizontalScrollIndicator={true}>
+            <ResponsiveTableScroll>
               <View style={{ minWidth: 980, width: '100%' }}>
-                <View style={[styles.tableHeaderRow, { borderBottomColor: borderCol }]}>
-                  <Text style={[styles.thCell, { flex: 1.5, color: textSecondary }]}>FECHA / HORA</Text>
-                  <Text style={[styles.thCell, { flex: 2.0, color: textSecondary }]}>INVERSOR MUST & SEDE</Text>
-                  <Text style={[styles.thCell, { flex: 1.7, color: textSecondary }]}>PORCENTAJE (SoC %)</Text>
-                  <Text style={[styles.thCell, { flex: 1.4, color: textSecondary }]}>VOLTAJE / CARGA</Text>
-                  <Text style={[styles.thCell, { flex: 1.5, color: textSecondary }]}>MODO INVERSOR</Text>
-                  <Text style={[styles.thCell, { flex: 1.3, color: textSecondary }]}>CAPTURA</Text>
-                  <Text style={[styles.thCell, { flex: 2.0, color: textSecondary }]}>RESPONSABLE / NOTAS</Text>
-                  <Text style={[styles.thCell, { flex: 1.0, textAlign: 'right', color: textSecondary }]}>ACCIONES</Text>
+                <View style={[styles.tableHeaderRow, { borderBottomColor: borderCol, gap: 10 }]}>
+                  <Text style={[styles.thCell, tableColStyle(1.4), { color: textSecondary }]}>FECHA / HORA</Text>
+                  <Text style={[styles.thCell, tableColStyle(2.0), { color: textSecondary }]}>INVERSOR MUST & SEDE</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.7), { color: textSecondary }]}>PORCENTAJE (SoC %)</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.4), { color: textSecondary }]}>VOLTAJE / CARGA</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.4), { color: textSecondary }]}>MODO INVERSOR</Text>
+                  <Text style={[styles.thCell, tableColStyle(1.2), { color: textSecondary }]}>CAPTURA</Text>
+                  <Text style={[styles.thCell, tableColStyle(2.0), { color: textSecondary }]}>RESPONSABLE / NOTAS</Text>
+                  <Text style={[styles.thCell, { width: 84, flexShrink: 0, textAlign: 'right', color: textSecondary }]}>ACCIONES</Text>
                 </View>
 
                 {filteredReports.map((rep) => {
@@ -1658,27 +1686,27 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                   const timeStr = isNaN(dt.getTime()) ? '' : formatTimeHHMM(dt);
 
                   return (
-                    <View key={rep.id} style={[styles.tableDataRow, { borderBottomColor: borderCol }]}>
-                      <View style={{ flex: 1.5 }}>
-                        <Text style={[styles.tabularText, { fontFamily: F.bold, fontSize: 12, color: textPrimary }]}>
+                    <View key={rep.id} style={[styles.tableDataRow, { borderBottomColor: borderCol, gap: 10 }]}>
+                      <View style={tableColStyle(1.4)}>
+                        <Text style={[styles.tabularText, { fontFamily: F.bold, fontSize: 12, color: textPrimary }]} numberOfLines={1}>
                           {rep.reportDate}
                         </Text>
-                        <Text style={[styles.tabularText, { fontFamily: F.medium, fontSize: 11, color: textSecondary }]}>
+                        <Text style={[styles.tabularText, { fontFamily: F.medium, fontSize: 11, color: textSecondary }]} numberOfLines={1}>
                           {timeStr}
                         </Text>
                       </View>
 
-                      <View style={{ flex: 2.0, paddingRight: 8 }}>
-                        <Text style={{ fontFamily: F.bold, fontSize: 12.5, color: textPrimary }} numberOfLines={1}>
+                      <View style={tableColStyle(2.0)}>
+                        <Text style={{ fontFamily: F.bold, fontSize: 12.5, color: textPrimary }} numberOfLines={1} ellipsizeMode="tail">
                           {inv?.name || rep.inverterName || 'Inversor Must'}
                         </Text>
-                        <Text style={{ fontFamily: F.medium, fontSize: 11, color: textSecondary }} numberOfLines={1}>
+                        <Text style={{ fontFamily: F.medium, fontSize: 11, color: textSecondary }} numberOfLines={1} ellipsizeMode="tail">
                           {rep.companyName || inv?.companyName || 'Empresas del Valle'}
                         </Text>
                       </View>
 
-                      <View style={{ flex: 1.7, paddingRight: 10, gap: 4 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <View style={[tableColStyle(1.7), { gap: 4 }]}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <Text style={[styles.tabularText, { fontFamily: F.extrabold, fontSize: 15, color: tone.color }]}>
                             {rep.socPct.toFixed(0)}%
                           </Text>
@@ -1703,38 +1731,41 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                         )}
                       </View>
 
-                      <View style={{ flex: 1.4 }}>
-                        <Text style={[styles.tabularText, { fontFamily: F.bold, fontSize: 12, color: textPrimary }]}>
+                      <View style={tableColStyle(1.4)}>
+                        <Text style={[styles.tabularText, { fontFamily: F.bold, fontSize: 12, color: textPrimary }]} numberOfLines={1}>
                           {rep.voltageV !== undefined ? `${rep.voltageV.toFixed(1)} V` : '-- V'}
                           {rep.cyclesCount !== undefined ? ` · ${rep.cyclesCount} ciclos` : ''}
                         </Text>
-                        <Text style={[styles.tabularText, { fontFamily: F.medium, fontSize: 10.5, color: textSecondary }]}>
+                        <Text style={[styles.tabularText, { fontFamily: F.medium, fontSize: 10.5, color: textSecondary }]} numberOfLines={1}>
                           {rep.loadPct !== undefined ? `Carga ${rep.loadPct}%` : ''}
                           {rep.powerWatts !== undefined ? ` · ${rep.powerWatts}W` : ''}
                           {rep.temperatureC !== undefined ? ` · ${rep.temperatureC}°C` : ''}
                         </Text>
                       </View>
 
-                      <View style={{ flex: 1.5, paddingRight: 8 }}>
+                      <View style={tableColStyle(1.4)}>
                         <View style={[styles.inlinePill, { backgroundColor: modeMeta.bgColor, alignSelf: 'flex-start' }]}>
                           <MaterialIcons name={modeMeta.icon as any} size={12} color={modeMeta.color} />
-                          <Text style={{ fontFamily: F.bold, fontSize: 10.5, color: modeMeta.color }}>
+                          <Text style={{ fontFamily: F.bold, fontSize: 10.5, color: modeMeta.color }} numberOfLines={1}>
                             {modeMeta.shortLabel}
                           </Text>
                         </View>
                       </View>
 
-                      <View style={{ flex: 1.3 }}>
+                      <View style={tableColStyle(1.2)}>
                         {rep.evidenceImageUrl ? (
                           <TouchableOpacity
                             onPress={() => setPreviewEvidenceReport(rep)}
                             style={[styles.captureThumbBtn, { backgroundColor: subSurfaceBg, borderColor: borderCol }]}
                           >
-                            <Image
-                              source={{ uri: resolveMediaUri(rep.evidenceImageUrl) }}
-                              style={{ width: 28, height: 22, borderRadius: 4 }}
-                              resizeMode="cover"
-                            />
+                            <View style={{ width: 28, height: 22, borderRadius: 4, backgroundColor: cardBg, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+                              <SafeMediaImage
+                                uri={resolveMediaUri(rep.evidenceImageUrl)}
+                                style={{ width: 28, height: 22, borderRadius: 4 }}
+                                resizeMode="cover"
+                                fallback={<MaterialIcons name="photo" size={14} color={accentPrimary} />}
+                              />
+                            </View>
                             <Text style={{ fontFamily: F.bold, fontSize: 10.5, color: accentPrimary }}>Ver foto</Text>
                           </TouchableOpacity>
                         ) : (
@@ -1742,8 +1773,8 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                         )}
                       </View>
 
-                      <View style={{ flex: 2.0, paddingRight: 8 }}>
-                        <Text style={{ fontFamily: F.semibold, fontSize: 11.5, color: textPrimary }} numberOfLines={1}>
+                      <View style={tableColStyle(2.0)}>
+                        <Text style={{ fontFamily: F.semibold, fontSize: 11.5, color: textPrimary }} numberOfLines={1} ellipsizeMode="tail">
                           {rep.reportedByName || rep.reportedByEmail || 'Operador'}
                         </Text>
                         <Text style={{ fontFamily: F.regular, fontSize: 11, color: textSecondary }} numberOfLines={2}>
@@ -1751,7 +1782,7 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                         </Text>
                       </View>
 
-                      <View style={{ flex: 1.0, flexDirection: 'row', justifyContent: 'flex-end', gap: 6 }}>
+                      <View style={{ width: 84, flexShrink: 0, flexDirection: 'row', justifyContent: 'flex-end', gap: 6 }}>
                         <TouchableOpacity
                           onPress={() => handleOpenReportModal(inv, rep)}
                           style={[styles.iconActionBtn, { backgroundColor: subSurfaceBg, borderColor: borderCol }]}
@@ -1771,7 +1802,7 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                   );
                 })}
               </View>
-            </ScrollView>
+            </ResponsiveTableScroll>
           )}
         </View>
       )}
@@ -1781,8 +1812,8 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
       {/* ================================================================= */}
       {activeSubTab === 'trends' && (
         <View style={[styles.panelCard, { backgroundColor: cardBg, borderColor: borderCol, padding: 18, gap: 16 }]}>
-          <View style={{ flexDirection: isMobile ? 'column' : 'row', justifyContent: 'space-between', alignItems: isMobile ? 'flex-start' : 'center', gap: 10 }}>
-            <View>
+          <View style={{ flexDirection: isMobile || isTablet ? 'column' : 'row', justifyContent: 'space-between', alignItems: isMobile || isTablet ? 'flex-start' : 'center', gap: 12 }}>
+            <View style={{ flex: isMobile || isTablet ? undefined : 1, minWidth: 0 }}>
               <Text style={{ fontFamily: F.bold, fontSize: 16, color: textPrimary }}>
                 Tendencia Diaria del Porcentaje de Batería (Últimos 14 Días Reportados)
               </Text>
@@ -1791,50 +1822,48 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
               </Text>
             </View>
 
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View style={{ flexDirection: 'row', gap: 6 }}>
-                <TouchableOpacity
-                  onPress={() => setTrendInverterId('all')}
-                  style={[
-                    styles.filterChip,
-                    { backgroundColor: trendInverterId === 'all' ? accentPrimary : subSurfaceBg, borderColor: borderCol },
-                  ]}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: isMobile || isTablet ? 'flex-start' : 'flex-end' }}>
+              <TouchableOpacity
+                onPress={() => setTrendInverterId('all')}
+                style={[
+                  styles.filterChip,
+                  { backgroundColor: trendInverterId === 'all' ? accentPrimary : subSurfaceBg, borderColor: borderCol },
+                ]}
+              >
+                <Text
+                  style={{
+                    fontFamily: trendInverterId === 'all' ? F.bold : F.medium,
+                    fontSize: 11.5,
+                    color: trendInverterId === 'all' ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary,
+                  }}
                 >
-                  <Text
-                    style={{
-                      fontFamily: trendInverterId === 'all' ? F.bold : F.medium,
-                      fontSize: 11.5,
-                      color: trendInverterId === 'all' ? (isDark ? '#001136' : '#FFFFFF') : textPrimary,
-                    }}
+                  Todos los Inversores
+                </Text>
+              </TouchableOpacity>
+              {inverters.map((inv) => {
+                const active = trendInverterId === inv.id;
+                return (
+                  <TouchableOpacity
+                    key={inv.id}
+                    onPress={() => setTrendInverterId(inv.id)}
+                    style={[
+                      styles.filterChip,
+                      { backgroundColor: active ? accentPrimary : subSurfaceBg, borderColor: borderCol },
+                    ]}
                   >
-                    Todos los Inversores
-                  </Text>
-                </TouchableOpacity>
-                {inverters.map((inv) => {
-                  const active = trendInverterId === inv.id;
-                  return (
-                    <TouchableOpacity
-                      key={inv.id}
-                      onPress={() => setTrendInverterId(inv.id)}
-                      style={[
-                        styles.filterChip,
-                        { backgroundColor: active ? accentPrimary : subSurfaceBg, borderColor: borderCol },
-                      ]}
+                    <Text
+                      style={{
+                        fontFamily: active ? F.bold : F.medium,
+                        fontSize: 11.5,
+                        color: active ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary,
+                      }}
                     >
-                      <Text
-                        style={{
-                          fontFamily: active ? F.bold : F.medium,
-                          fontSize: 11.5,
-                          color: active ? (isDark ? '#001136' : '#FFFFFF') : textPrimary,
-                        }}
-                      >
-                        {inv.name}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </ScrollView>
+                      {inv.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </View>
 
           {trendData.length === 0 ? (
@@ -1846,8 +1875,19 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
             </View>
           ) : (
             <View style={[styles.chartSurface, { backgroundColor: subSurfaceBg, borderColor: borderCol }]}>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 18, paddingHorizontal: 10, paddingTop: 14, minHeight: 190 }}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1 }}>
+                <View
+                  style={{
+                    minWidth: '100%',
+                    flexDirection: 'row',
+                    alignItems: 'flex-end',
+                    justifyContent: trendData.length <= 12 ? 'space-evenly' : 'flex-start',
+                    gap: 14,
+                    paddingHorizontal: 10,
+                    paddingTop: 14,
+                    minHeight: 190,
+                  }}
+                >
                   {trendData.map((d) => {
                     const tone = getBatteryHealthTone(d.avg);
                     const barHeight = Math.max(10, Math.round((d.avg / 100) * 120));
@@ -1933,7 +1973,7 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                               style={{
                                 fontFamily: F.bold,
                                 fontSize: 12,
-                                color: active ? (isDark ? '#001136' : '#FFFFFF') : textPrimary,
+                                color: active ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary,
                               }}
                             >
                               {inv.name} ({inv.systemVoltage}V · {inv.batteryCount}x LP1600)
@@ -2031,7 +2071,7 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                               {
                                 fontFamily: F.bold,
                                 fontSize: 11.5,
-                                color: Number(repSocPct) === pct ? (isDark ? '#001136' : '#FFFFFF') : textPrimary,
+                                color: Number(repSocPct) === pct ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary,
                               },
                             ]}
                           >
@@ -2361,7 +2401,7 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                               style={{
                                 fontFamily: F.bold,
                                 fontSize: 11.5,
-                                color: active ? (isDark ? '#001136' : '#FFFFFF') : textPrimary,
+                                color: active ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary,
                               }}
                             >
                               {preset.brand} {preset.model}
@@ -2446,7 +2486,7 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                                 },
                               ]}
                             >
-                              <Text style={{ fontFamily: F.bold, fontSize: 12, color: active ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
+                              <Text style={{ fontFamily: F.bold, fontSize: 12, color: active ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
                                 {v}V ({v === 24 ? '25.6V' : '51.2V'})
                               </Text>
                             </TouchableOpacity>
@@ -2546,7 +2586,7 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                                 },
                               ]}
                             >
-                              <Text style={{ fontFamily: F.bold, fontSize: 11, color: active ? (isDark ? '#001136' : '#FFFFFF') : textPrimary }}>
+                              <Text style={{ fontFamily: F.bold, fontSize: 11, color: active ? (isDark ? '#09090B' : '#FFFFFF') : textPrimary }}>
                                 {c.name}
                               </Text>
                             </TouchableOpacity>
@@ -2608,8 +2648,8 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                 onPress={handleSaveInverterSubmit}
                 style={[styles.primaryActionBtn, { backgroundColor: accentPrimary, paddingHorizontal: 18 }]}
               >
-                <MaterialIcons name="save" size={17} color={isDark ? '#001136' : '#FFFFFF'} />
-                <Text style={{ fontFamily: F.bold, fontSize: 13, color: isDark ? '#001136' : '#FFFFFF' }}>
+                <MaterialIcons name="save" size={17} color={isDark ? '#09090B' : '#FFFFFF'} />
+                <Text style={{ fontFamily: F.bold, fontSize: 13, color: isDark ? '#09090B' : '#FFFFFF' }}>
                   {editingInverter ? 'Guardar Cambios' : 'Registrar Inversor'}
                 </Text>
               </TouchableOpacity>
@@ -2645,12 +2685,23 @@ export const InverterBatterySection: React.FC<InverterBatterySectionProps> = ({
                 <MaterialIcons name="close" size={18} color={textPrimary} />
               </TouchableOpacity>
             </View>
-            <View style={{ padding: 16, alignItems: 'center', backgroundColor: isDark ? '#061722' : '#F1F5F9' }}>
+            <View style={{ padding: 16, alignItems: 'center', justifyContent: 'center', minHeight: 220, backgroundColor: isDark ? '#061722' : '#F1F5F9' }}>
               {previewEvidenceReport?.evidenceImageUrl ? (
-                <Image
-                  source={{ uri: resolveMediaUri(previewEvidenceReport.evidenceImageUrl) }}
+                <SafeMediaImage
+                  uri={resolveMediaUri(previewEvidenceReport.evidenceImageUrl)}
                   style={{ width: '100%', height: 420, borderRadius: 10 }}
                   resizeMode="contain"
+                  fallback={
+                    <View style={{ alignItems: 'center', gap: 8, padding: 24 }}>
+                      <MaterialIcons name="broken-image" size={44} color={textSecondary} />
+                      <Text style={{ fontFamily: F.bold, fontSize: 13, color: textPrimary }}>
+                        Captura no disponible en el almacenamiento actual
+                      </Text>
+                      <Text style={{ fontFamily: F.regular, fontSize: 11.5, color: textSecondary, textAlign: 'center' }}>
+                        La imagen adjunta a este reporte no se encuentra en la ruta de medios configurada.
+                      </Text>
+                    </View>
+                  }
                 />
               ) : null}
             </View>

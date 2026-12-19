@@ -107,6 +107,37 @@ export const LightTheme = {
   corporateDark: '#092332',
 };
 
+export const WebBlackDarkTheme = {
+  ...DarkTheme,
+  surface: '#050507',
+  surfaceContainerLowest: '#000000',
+  surfaceContainerLow: '#0D0D10',
+  surfaceContainer: '#111114',
+  surfaceContainerHigh: '#18181D',
+  surfaceContainerHighest: '#222228',
+  surfaceBright: '#18181D',
+  onSurface: '#FAFAFA',
+  onSurfaceVariant: '#A1A1AA',
+  primary: '#FAFAFA',
+  primaryContainer: '#27272A',
+  onPrimary: '#09090B',
+  onPrimaryContainer: '#FAFAFA',
+  tertiary: '#52525B',
+  tertiaryContainer: '#18181B',
+  surfaceTint: '#FAFAFA',
+  outline: '#3F3F46',
+  outlineVariant: 'rgba(255, 255, 255, 0.12)',
+  primaryFixed: '#F4F4F5',
+  primaryFixedDim: '#D4D4D8',
+  secondaryFixed: '#E4E4E7',
+  secondaryFixedDim: '#A1A1AA',
+  tertiaryFixed: '#E4E4E7',
+  tertiaryFixedDim: '#A1A1AA',
+  corporateNavy: '#18181B',
+  corporateBlue: '#18181D',
+  corporateDark: '#050507',
+};
+
 export type AppThemeColors = Omit<typeof LightTheme, 'statusBar'> & {
   statusBar: 'light-content' | 'dark-content';
 };

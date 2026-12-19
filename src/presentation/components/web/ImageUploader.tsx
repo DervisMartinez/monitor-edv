@@ -120,10 +120,10 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
     }
   };
 
-  const cardBg = isDark ? '#0a2558' : '#F8FAFC';
+  const cardBg = isDark ? '#18181D' : '#F8FAFC';
   const borderCol = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.1)';
-  const textColor = isDark ? '#FFFFFF' : '#001136';
-  const subtextColor = isDark ? '#bdd2fe' : '#4b5f84';
+  const textColor = isDark ? '#FAFAFA' : '#001136';
+  const subtextColor = isDark ? '#A1A1AA' : '#4b5f84';
   const displayUri = resolveMediaUri(imageUri);
 
   return (
@@ -136,7 +136,7 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
       <View style={[styles.uploadBox, { backgroundColor: cardBg, borderColor: uploadError ? '#EF4444' : borderCol }]}>
         {isUploading ? (
           <View style={styles.placeholderContainer}>
-            <ActivityIndicator size="small" color={isDark ? '#38BDF8' : '#1F2E54'} />
+            <ActivityIndicator size="small" color={isDark ? '#FAFAFA' : '#1F2E54'} />
             <Text style={{ fontFamily: F.semibold, color: subtextColor, fontSize: 10, marginTop: 4, textAlign: 'center' }}>
               Guardando...
             </Text>
@@ -171,7 +171,7 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
         {/* Action Controls */}
         <View style={styles.controlsCol}>
           <TouchableOpacity
-            style={[styles.uploadBtn, { backgroundColor: isDark ? '#bdd2fe' : '#001136', opacity: isUploading ? 0.65 : 1 }]}
+            style={[styles.uploadBtn, { backgroundColor: isDark ? '#FAFAFA' : '#001136', opacity: isUploading ? 0.65 : 1 }]}
             onPress={handlePickLocalImage}
             disabled={isUploading}
             activeOpacity={0.85}
@@ -179,9 +179,9 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
             <MaterialIcons
               name="file-upload"
               size={18}
-              color={isDark ? '#001136' : '#FFFFFF'}
+              color={isDark ? '#09090B' : '#FFFFFF'}
             />
-            <Text style={{ fontFamily: F.bold, color: isDark ? '#001136' : '#FFFFFF', fontSize: 12 }}>
+            <Text style={{ fontFamily: F.bold, color: isDark ? '#09090B' : '#FFFFFF', fontSize: 12 }}>
               {isUploading
                 ? 'Guardando en /uploads...'
                 : displayUri

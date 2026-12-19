@@ -1,5 +1,6 @@
 import React, { createContext, useState, useContext, ReactNode } from 'react';
-import { DarkTheme, LightTheme, AppThemeColors } from '@/constants/colors';
+import { DarkTheme, WebBlackDarkTheme, LightTheme, AppThemeColors } from '@/constants/colors';
+import { isWebPlatform } from '../utils/platformMode';
 
 type ThemeMode = 'dark' | 'light';
 
@@ -20,7 +21,11 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const isDark = mode === 'dark';
-  const colors: AppThemeColors = isDark ? DarkTheme : LightTheme;
+  const colors: AppThemeColors = isDark
+    ? isWebPlatform()
+      ? WebBlackDarkTheme
+      : DarkTheme
+    : LightTheme;
 
   return (
     <ThemeContext.Provider value={{ mode, isDark, colors, toggleTheme }}>
